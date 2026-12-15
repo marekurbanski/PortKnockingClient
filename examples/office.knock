@@ -1,0 +1,10 @@
+# PortKnocker connection - example (203.0.113.10 is a documentation address)
+# Copy it to your connections folder and change host and sequence to match your router.
+name  = Office router
+host  = 203.0.113.10
+delay = 500
+# port,text - one UDP packet per line, sent in this order
+41234,K
+52011,n
+33870,7
+29044,Q

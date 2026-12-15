@@ -1,40 +1,192 @@
-# Tool for sending UDP packets for port knocking.
-You can download compiled version here:</br>
-https://sourceforge.net/projects/portknocker-client/files/</br>
-</br>
-## Simple configuration to secure ftp connection to Mikrotik (192.168.0.1):
+<p align="center"><img src="docs/icon.png" width="128" alt="PortKnocker icon"></p>
 
-### To temporarily open the FTP port (21) to one IP address you currently have:
-- knock 4 times on port 5555</br>
-- knock 3 times on port 5554</br>
-- knock 5 times on port 4553</br>
-- knock 4 times on port 1552</br>
-After this Mikrotik open connection to knocikng IP address for 5 minutes to new connection</br>
-</br>
-### PortKnocingClient configuration:
-192.168.0.1;5555;4;300</br>
-192.168.0.1;5554;3;300</br>
-192.168.0.1;4553;5;300</br>
-192.168.0.1;1552;4;300</br>
-</br>
-### Mikrotik firewall configuration:
+# PortKnocker
 
-[admin@MikroTik] > /ip firewall filter print </br>
-Flags: X - disabled, I - invalid, D - dynamic </br>
- 0    ;;; Drop when on DropList</br>
-      chain=input action=drop protocol=tcp src-address-list=DropList dst-port=21 log=yes log-prefix="Drop blocked" </br>
- 1    ;;; Adding to droplist when trying connect without Stages      chain=input action=add-src-to-address-list protocol=tcp src-address-list=!Stage-4 address-list=DropList address-list-timeout=10m dst-port=21 log=yes log-prefix="Adding to DropList"</br> 
- 2    chain=input action=add-src-to-address-list protocol=udp address-list=Stage-1 address-list-timeout=3s dst-port=5555 nth=4,1 log=yes log-prefix="ToStage1" </br>
- 3    chain=input action=add-src-to-address-list protocol=udp src-address-list=Stage-1 address-list=Stage-2 address-list-timeout=3s dst-port=5554 nth=3,1 log=yes log-prefix="ToStage2" </br>
- 4    chain=input action=add-src-to-address-list protocol=udp src-address-list=Stage-2 address-list=Stage-3 address-list-timeout=3s dst-port=4553 nth=5,1 log=yes log-prefix="ToStage3" </br>
- 5    chain=input action=add-src-to-address-list protocol=udp src-address-list=Stage-3 address-list=Stage-4 address-list-timeout=5m dst-port=1552 nth=4,1 log=yes log-prefix="ToStage4" </br>
- 6    chain=input action=accept connection-state=new protocol=tcp src-address-list=Stage-4 dst-port=21 log=yes log-prefix="Allow new connection" </br>
- 7    chain=input action=drop connection-state=new protocol=tcp dst-port=21 log=yes log-prefix="Drop new connection" </br>
-</br>
-</br>
----</br>
-Any question/suggestions ?</br>
-Let me know ;)</br>
-marek@www2.pl</br>
-</br>
+Port knocking client for **macOS, Windows and Linux**, plus a generator of **MikroTik** firewall rules.
 
+Your router keeps SSH, Winbox, VPN or any other port **completely closed**. To get in, you send it
+a secret sequence of small UDP packets ("knocks"), each one with a letter inside. Only when the router
+sees the right packets, on the right ports, with the right letters, in the right order, it opens the
+ports for **your IP address only**, for a limited time. For everyone else the ports simply don't exist.
+
+## Why it's so effective
+
+- **Nothing to attack.** Port scanners see closed ports. Bots that brute-force SSH and Winbox all day
+  never even get to the login prompt.
+- **The router doesn't answer knocks.** A wrong knock looks exactly like a right one from the outside -
+  no reply, no hint.
+- **A huge number of combinations.** 4 knocks, each on one of ~50,000 ports with one of 62 letters, gives
+  about 10^25 combinations, and the knocks must come in order, within seconds.
+- **Bad guys get blocked.** An IP that tries a protected port without knocking lands on a block list
+  and can't even knock for a while.
+- **Opens for you only.** After the knock, only your current IP address is let in, and only for new
+  connections within the time you choose.
+- **No extra software on the router.** It's plain MikroTik firewall rules.
+
+Port knocking is an extra lock on the door: keep strong passwords and up-to-date firmware too.
+
+## What's in here
+
+| Folder | What it is |
+|---|---|
+| [`MacOS/`](MacOS) | Menu bar app for macOS. All your connections in one menu - click one to knock. |
+| [`Windows/`](Windows) | Windows app with a tray icon. Ready-to-run exe in `Windows/Compiled/`. |
+| [`Bash/`](Bash) | `knock.sh` - command line client for macOS and Linux. |
+| [`Tools/`](Tools) | `mikrotik_rules.py` - generates the MikroTik rules and the matching connection file. |
+| [`examples/`](examples) | Example connection file. |
+
+All three clients use the same connection files (`.knock`), so you can copy them between computers.
+Each client keeps its own connections in a `.config` folder inside its part of the project -
+`MacOS/.config`, `Windows/.config`, `Bash/.config`. These folders are in `.gitignore`, so your
+secret sequences never end up in git.
+
+## Quick start
+
+1. **Generate rules and a connection** (any computer with Python 3):
+
+   ```bash
+   python3 Tools/mikrotik_rules.py --name office --host 203.0.113.10 --ports 22,8291 --install
+   ```
+
+   `--host` is your router's public IP or DNS name, `--ports` are the TCP ports to hide
+   (22 = SSH, 8291 = Winbox; add `--udp-ports 51820` for WireGuard). This writes:
+   - `office.rsc` - commands for the router,
+   - `office.knock` - your connection; `--install` also copies it into `MacOS/.config`, `Windows/.config` and `Bash/.config`.
+
+2. **Load the rules on the MikroTik.** Open Winbox > New Terminal (or SSH) and paste the whole
+   `office.rsc`, or upload it in Files and run `/import file-name=office.rsc`.
+   Do this while you're connected from your LAN, so you don't lock yourself out.
+
+3. **Knock and connect.** Click the connection in PortKnocker (or run `./Bash/knock.sh office`),
+   then connect with SSH / Winbox as usual.
+
+## macOS app
+
+<p><img src="docs/icon.png" width="20"> A padlock icon in the menu bar with all your connections.</p>
+
+- **Click a connection** to knock. When it's done, a short message under the menu bar tells you how many
+  packets went out, and you can connect.
+- **New Connection…**, **Edit**, **Delete** - manage connections without touching files.
+- **Open Connections Folder** - the `.knock` files, in `MacOS/.config` of this project
+  (`build.sh` stores that path in the app; macOS may ask once to allow access to the Documents folder).
+- **Launch at Login**, **About**, **Quit**.
+
+Install (needs the Xcode Command Line Tools: `xcode-select --install`):
+
+```bash
+./MacOS/build.sh
+```
+
+It builds the app, signs it with a local certificate (created once), puts it in `/Applications` and starts
+it. If your router is in the local network, macOS asks once for "Local Network" access - allow it.
+
+You can also knock from the terminal: `/Applications/PortKnocker.app/Contents/MacOS/PortKnocker --knock office`
+(`--list` shows the connections).
+
+## Windows app
+
+Run [`Windows/Compiled/PortKnocker.exe`](Windows/Compiled) - no installation needed (.NET Framework 4.6+,
+built into Windows 10 and 11).
+
+- Window with the list of connections, an editor and a log; **Knock** button (or double-click the connection).
+- **Tray icon** next to the clock: right-click it and pick a connection to knock. A notification confirms
+  that the knock was sent.
+- Closing the window keeps PortKnocker in the tray; **Exit** is in the tray menu.
+- **Start with Windows** in the tray menu.
+- Connections are saved in `Windows\.config` (run from `Windows\Compiled`) or in `.config` next to
+  `PortKnocker.exe` when you copy it elsewhere; if that folder is read-only (e.g. Program Files), in
+  `%APPDATA%\PortKnocker`. **File > Import** reads `.knock` files and files from version 1.0.
+- Desktop shortcut that knocks right away: `PortKnocker.exe --knock office`.
+
+To build it yourself: open `Windows/PortKnockingClient.sln` in Visual Studio, or on macOS/Linux with Mono run
+`./Windows/build.sh`.
+
+## Command line (macOS / Linux)
+
+```bash
+./Bash/knock.sh                 # list connections
+./Bash/knock.sh office          # knock
+./Bash/knock.sh --new office    # create a connection and open it in an editor
+./Bash/knock.sh some/file.knock # knock using any file
+```
+
+Connections live in `Bash/.config/` (next to the script; set `PORTKNOCKER_DIR` to use another folder). No extra tools needed (it uses bash's `/dev/udp`, or `nc`).
+
+## MikroTik rules generator
+
+```bash
+python3 Tools/mikrotik_rules.py --name office --host 203.0.113.10 --ports 22,8291
+```
+
+| Option | Meaning |
+|---|---|
+| `--name` | Short name. Rules get the comment `PortKnocker: office - ...`, address lists are `pk-office-...` |
+| `--host` | Router address, written to the `.knock` file |
+| `--ports` / `--udp-ports` | TCP / UDP ports to hide, e.g. `22,8291` / `51820` |
+| `--steps` | Number of knocks (default 4) |
+| `--step-time` | Max time between knocks (default `10s`) |
+| `--open-time` | How long the ports stay open for your IP (default `1h`) |
+| `--block-time` | Block IPs that try the ports without knocking (default `10m`, `0` = off) |
+| `--interface-list` | Only filter traffic from this interface list (default `WAN`, so your LAN is never locked out) |
+| `--from-knock FILE` | Reuse the sequence from an existing `.knock` file instead of a random one |
+| `--install` | Copy the `.knock` file into `MacOS/.config`, `Windows/.config` and `Bash/.config` |
+| `--remove` | Only generate commands that remove the rules |
+
+**Re-generating is safe.** Every generated file starts by removing the rules and address lists of an
+earlier PortKnocker setup with the same name, so pasting a new file replaces the old setup.
+
+What the rules do:
+
+1. A jump rule at the top of `input` sends traffic from WAN into its own chain, `pk-office`.
+2. Knock 1 (UDP, right port, right letter, exact packet size) puts your IP on `pk-office-step1` for 10 s.
+   Knock 2 is accepted only from IPs on `step1`, and so on. The last knock puts your IP on `pk-office-allowed`.
+3. New connections to the protected ports are accepted from `pk-office-allowed`, everyone else is dropped,
+   and added to `pk-office-blocked`.
+4. Connections that are already open keep working after the time runs out (only new ones need a knock).
+
+To check it on the router: `/ip firewall address-list print where list~"pk-"` shows who knocked,
+and the log shows `PK-office blocked` entries.
+
+## Connection file format
+
+```ini
+name  = Office router
+host  = 203.0.113.10
+delay = 500
+# port,text - one UDP packet per line, sent in this order
+41234,K
+52011,n
+33870,7
+29044,Q
+```
+
+`delay` is the pause between packets in milliseconds. Lines starting with `#` are comments. Also accepted:
+`host,port,text` lines (older Bash files) and, in the Windows app, the 1.0 format `host;port;count;delay`.
+
+**Keep `.knock` and `.rsc` files private** - they contain your secret sequence.
+
+## History - version 1.0 (2021)
+
+The first version was a Windows tool that knocked by **packet count**: the router counted how many packets
+came to each port (MikroTik `nth`). Configuration lines were `host;port;count;delay`, e.g. 4 packets to
+5555, 3 to 5554, 5 to 4553 and 4 to 1552 opened FTP for 5 minutes:
+
+```
+192.168.0.1;5555;4;300
+192.168.0.1;5554;3;300
+192.168.0.1;4553;5;300
+192.168.0.1;1552;4;300
+```
+
+Version 2.0 knocks with **letters** inside the packets, which is far harder to guess, and adds the macOS
+and command line clients and the rules generator. The Windows app still reads 1.0 files.
+
+## Author
+
+**Marek** - marek@www2.pl - [github.com/marekurbanski](https://github.com/marekurbanski)
+
+Questions or ideas? Write to me.
+
+## License
+
+[MIT](LICENSE) © 2021-2026 Marek

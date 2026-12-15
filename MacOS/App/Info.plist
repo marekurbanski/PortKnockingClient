@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>PortKnocker</string>
+	<key>CFBundleExecutable</key>
+	<string>PortKnocker</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>local.portknocker</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>PortKnocker</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>2.0</string>
+	<key>CFBundleVersion</key>
+	<string>0</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>PortKnocker sends knock packets to routers. This is needed only when a router is in your local network.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>PortKnocker keeps its connections in the .config folder of the project, which is in your Documents folder.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>PortKnocker keeps its connections in the .config folder of the project, which is on your Desktop.</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2021-2026 Marek</string>
+</dict>
+</plist>
