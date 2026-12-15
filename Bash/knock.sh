@@ -111,7 +111,10 @@ knock() {
 
     [[ "$delay" =~ ^[0-9]+$ ]] || { echo "Error: delay must be a number of milliseconds" >&2; exit 1; }
     [ $n -gt 0 ] || { echo "Error: no knocks in $file" >&2; exit 1; }
-    pause=$(awk -v ms="$delay" 'BEGIN { printf "%.3f", ms / 1000 }')
+    # Seconds with a dot (e.g. 0.500), computed without awk/printf: those use the system locale
+    # and would give "0,500" with Polish or German settings, which sleep doesn't accept.
+    delay=$((10#$delay))
+    pause="$((delay / 1000)).$(printf '%03d' $((delay % 1000)))"
 
     echo "Knocking on $name..."
     while IFS= read -r line || [ -n "$line" ]; do
@@ -135,7 +138,7 @@ knock() {
         sent=$((sent + 1))
         echo "  $sent/$n  '$t' -> $h:$p"
         send_udp "$h" "$p" "$t" || exit 1
-        [ $sent -lt $n ] && sleep "$pause"
+        [ $sent -lt $n ] && LC_ALL=C sleep "$pause"
     done < "$file"
     echo "Done - $sent packets sent. You can connect now."
 }
