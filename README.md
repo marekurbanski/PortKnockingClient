@@ -9,6 +9,12 @@ a secret sequence of small UDP packets ("knocks"), each one with a letter inside
 sees the right packets, on the right ports, with the right letters, in the right order, it opens the
 ports for **your IP address only**, for a limited time. For everyone else the ports simply don't exist.
 
+<p align="center">
+  <img src="screenshots/main_menu.png" width="255" alt="PortKnocker menu (macOS)">
+  &nbsp;
+  <img src="screenshots/settings.png" width="420" alt="PortKnocker new connection window (macOS)">
+</p>
+
 ## Why it's so effective
 
 - **Nothing to attack.** Port scanners see closed ports. Bots that brute-force SSH and Winbox all day
