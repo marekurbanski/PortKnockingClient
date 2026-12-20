@@ -22,11 +22,11 @@ cd PortKnockingClient
 "$CSC" -nologo -target:winexe -optimize+ -langversion:7.3 -warn:4 \
   -nostdlib -noconfig -lib:"$REFS" \
   -r:mscorlib.dll -r:System.dll -r:System.Core.dll -r:System.Drawing.dll \
-  -r:System.Windows.Forms.dll -r:Microsoft.VisualBasic.dll \
+  -r:System.Windows.Forms.dll -r:System.Runtime.Serialization.dll -r:System.Xml.dll -r:Microsoft.VisualBasic.dll \
   -win32icon:PortKnocker.ico -win32manifest:Properties/app.manifest \
   -resource:PortKnocker.ico,PortKnocker.ico \
   -out:../Compiled/PortKnocker.exe \
-  AboutForm.cs Connection.cs Knocker.cs MainForm.cs Program.cs Properties/AssemblyInfo.cs
+  AboutForm.cs Connection.cs Knocker.cs MainForm.cs Program.cs Updater.cs Properties/AssemblyInfo.cs
 cp app.config ../Compiled/PortKnocker.exe.config
 cd ..
 echo "Built Compiled/PortKnocker.exe (version $VERSION)"

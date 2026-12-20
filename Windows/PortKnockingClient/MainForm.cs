@@ -30,11 +30,13 @@ namespace PortKnockingClient
         readonly NotifyIcon tray = new NotifyIcon();
         readonly ContextMenuStrip trayMenu = new ContextMenuStrip();
 
+        readonly Updater updater;
         Connection current;           // connection shown in the editor (null = new)
         bool knocking, exiting, trayHintShown;
 
-        public MainForm(bool startInTray)
+        public MainForm(bool startInTray, bool justUpdated = false)
         {
+            updater = new Updater(() => knocking, RestartUpdated);
             Text = "PortKnocker";
             Icon = AppIcon;
             ClientSize = new Size(760, 500);
@@ -47,6 +49,11 @@ namespace PortKnockingClient
             BuildTray();
             ReloadList(null);
             if (list.Items.Count > 0) list.SelectedIndex = 0; else ShowConnection(null);
+
+            updater.Start();
+            if (justUpdated)
+                Load += (s, e) => BeginInvoke(new Action(() => tray.ShowBalloonTip(5000, "PortKnocker was updated",
+                    "You have version " + UpdateSource.Show(UpdateSource.Current) + " now.", ToolTipIcon.Info)));
 
             if (startInTray)
             {
@@ -85,6 +92,7 @@ namespace PortKnockingClient
             file.DropDownItems.Add("E&xit", null, (s, e) => ExitApp());
             var help = new ToolStripMenuItem("&Help");
             help.DropDownItems.Add("&How to Use", null, (s, e) => ShowHelp());
+            help.DropDownItems.Add("Check for &Updates...", null, (s, e) => updater.CheckNow());
             help.DropDownItems.Add("&About PortKnocker", null, (s, e) => new AboutForm().ShowDialog(this));
             menu.Items.Add(file);
             menu.Items.Add(help);
@@ -206,6 +214,7 @@ namespace PortKnockingClient
             trayMenu.Items.Add("New Connection...", null, (s, e) => { ShowWindow(); NewConnection(); });
             var autostart = new ToolStripMenuItem("Start with Windows", null, (s, e) => ToggleAutostart()) { Checked = AutostartEnabled };
             trayMenu.Items.Add(autostart);
+            updater.AddMenuItems(trayMenu.Items);
             trayMenu.Items.Add("About PortKnocker", null, (s, e) => new AboutForm().ShowDialog());
             trayMenu.Items.Add("Exit", null, (s, e) => ExitApp());
         }
@@ -411,6 +420,13 @@ namespace PortKnockingClient
             exiting = true;
             tray.Visible = false;
             Application.Exit();
+        }
+
+        /// <summary>Starts the new exe (it waits until this copy is closed) and exits.</summary>
+        void RestartUpdated(string exe)
+        {
+            Process.Start(exe, Visible ? "--updated" : "--updated --tray");
+            ExitApp();
         }
 
         static bool AutostartEnabled

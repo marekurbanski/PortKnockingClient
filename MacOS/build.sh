@@ -146,7 +146,8 @@ cp App/Info.plist "$APP/Contents/Info.plist"
   -c "Set :CFBundleVersion $BUILD_NUMBER" \
   "$APP/Contents/Info.plist"
 # Connections live in MacOS/.config of this project (git ignores it).
-CONF_DIR="$PROJECT_DIR/.config"
+# PORTKNOCKER_DIR = another folder (the built-in updater passes the one in use).
+CONF_DIR="${PORTKNOCKER_DIR:-$PROJECT_DIR/.config}"
 mkdir -p "$CONF_DIR"
 chmod 700 "$CONF_DIR"
 plutil -replace PKConnectionsFolder -string "$CONF_DIR" "$APP/Contents/Info.plist"
@@ -163,7 +164,8 @@ echo "Connections folder: $CONF_DIR"
 # --- Install ------------------------------------------------------------------------------
 
 echo "Quitting the running copy (if any)..."
-pkill -x PortKnocker 2>/dev/null && sleep 1 || true
+# -a: also when this script was started by the app itself (update from the menu).
+pkill -a -x PortKnocker 2>/dev/null && sleep 1 || true
 
 old_req=$(designated_requirement "$DEST")
 echo "Looking for older copies..."

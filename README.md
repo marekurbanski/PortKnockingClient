@@ -75,6 +75,7 @@ secret sequences never end up in git.
 - **New Connection…**, **Edit**, **Delete** - manage connections without touching files.
 - **Open Connections Folder** - the `.knock` files, in `MacOS/.config` of this project
   (`build.sh` stores that path in the app; macOS may ask once to allow access to the Documents folder).
+- **Updates** - check for a new version and install it (see [Updates](#updates)).
 - **Launch at Login**, **About**, **Quit**.
 
 Install (needs the Xcode Command Line Tools: `xcode-select --install`):
@@ -98,7 +99,7 @@ built into Windows 10 and 11).
 - **Tray icon** next to the clock: right-click it and pick a connection to knock. A notification confirms
   that the knock was sent.
 - Closing the window keeps PortKnocker in the tray; **Exit** is in the tray menu.
-- **Start with Windows** in the tray menu.
+- **Start with Windows** and **Updates** (see [Updates](#updates)) in the tray menu.
 - Connections are saved in `Windows\.config` (run from `Windows\Compiled`) or in `.config` next to
   `PortKnocker.exe` when you copy it elsewhere; if that folder is read-only (e.g. Program Files), in
   `%APPDATA%\PortKnocker`. **File > Import** reads `.knock` files and files from version 1.0.
@@ -106,6 +107,25 @@ built into Windows 10 and 11).
 
 To build it yourself: open `Windows/PortKnockingClient.sln` in Visual Studio, or on macOS/Linux with Mono run
 `./Windows/build.sh`.
+
+## Updates
+
+*Updates ▸ Check Now* in the macOS menu or the Windows tray menu asks GitHub for the newest [release](https://github.com/marekurbanski/PortKnockingClient/releases).
+With *Check Automatically* (on by default) PortKnocker also checks by itself shortly after it starts and then once a day.
+When there is a new version, a window shows what's new:
+
+- **Update** - installs it and restarts the app. Your connections stay. If something goes wrong, the old version stays.
+  - macOS: downloads the source code of that release and builds it on your Mac, signed with the same local
+    certificate (the log is `~/Library/Logs/PortKnocker-update.log`). The project folder isn't changed: run
+    `git pull` before you build from it again.
+  - Windows: downloads the new `PortKnocker.exe` and replaces the one you use;
+- **Skip This Version** - you won't be told about this version again, only about a newer one.
+  *Check Now* still shows it;
+- **Later** - asks again the next day or after a restart.
+
+The check only reads the public release page on GitHub; nothing about you or your settings is sent.
+
+`Bash/knock.sh` has no updater - use `git pull`.
 
 ## Command line (macOS / Linux)
 

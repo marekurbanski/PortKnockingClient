@@ -22,15 +22,21 @@ namespace PortKnockingClient
                 return KnockAndExit(args.Length >= 2 ? string.Join(" ", args.Skip(1)) : "");
 
             bool first;
+            bool updated = args.Contains("--updated");      // started by the updater: the old copy is just closing
             using (var mutex = new Mutex(true, "PortKnocker-" + Environment.UserName, out first))
             {
+                if (!first && updated)
+                {
+                    try { first = mutex.WaitOne(15000); }
+                    catch (AbandonedMutexException) { first = true; }
+                }
                 if (!first)
                 {
                     MessageBox.Show("PortKnocker is already running - look for its icon in the tray "
                                   + "(next to the clock).", "PortKnocker");
                     return 0;
                 }
-                Application.Run(new MainForm(args.Contains("--tray")));
+                Application.Run(new MainForm(args.Contains("--tray"), updated));
             }
             return 0;
         }

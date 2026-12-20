@@ -8,6 +8,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let about = AboutWindow()
     private var editor: EditorWindow?
     private var knocking = false
+    private let updater = Updater(name: "PortKnocker", repo: "marekurbanski/PortKnockingClient", script: "MacOS/build.sh",
+                                  environment: ["PORTKNOCKER_DIR": ConnectionStore.folder.path])
     private var iconReset: DispatchWorkItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -18,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         menu.autoenablesItems = false
         statusItem.menu = menu
+        updater.isBusy = { [weak self] in self?.knocking ?? false }
+        updater.start()
     }
 
     // MARK: Menu (rebuilt every time it opens, so files added by hand show up too)
@@ -58,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(ClosureMenuItem("Launch at Login", checked: SMAppService.mainApp.status == .enabled) {
             [weak self] in self?.toggleLaunchAtLogin()
         })
+        updater.addMenuItems(to: menu)
         menu.addItem(ClosureMenuItem("About PortKnocker") { [weak self] in self?.about.show() })
         menu.addItem(ClosureMenuItem("Quit PortKnocker", key: "q") { NSApp.terminate(nil) })
     }

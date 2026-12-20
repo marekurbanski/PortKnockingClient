@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1 - 2026-12-20
+
+### Added
+- **Updates** in the macOS and Windows apps: *Check Now* and *Check Automatically*. A new version can be
+  installed with one click, skipped or left for later.
+
+### Fixed
+- `knock.sh`: the delay works on systems that use a comma as the decimal separator.
+
 ## 2.0 - 2026-12-15
 
 Knocking with letters, and PortKnocker on every system.
