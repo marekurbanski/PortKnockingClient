@@ -14,6 +14,7 @@ final class Watcher {
     private final class Entry {
         let conn: Connection
         var reach = Reach.no
+        var checked = false     // false until the first answer or timeout
         var next: DispatchWorkItem?
         var working = false
         var again = false       // asked to check while checking
@@ -48,7 +49,7 @@ final class Watcher {
             entry.removed = true
             entry.next?.cancel()
             entries[file] = nil
-            if entry.reach != .no { changed = true }
+            changed = true
         }
         for (file, conn) in wanted where entries[file] == nil {
             let entry = Entry(conn)
@@ -76,6 +77,11 @@ final class Watcher {
         conn.fileURL.flatMap { entries[$0.lastPathComponent]?.reach } ?? .no
     }
 
+    /// Checked, and its host doesn't answer.
+    func isDown(_ conn: Connection) -> Bool {
+        conn.fileURL.flatMap { entries[$0.lastPathComponent] }.map { $0.checked && $0.reach == .no } ?? false
+    }
+
     /// The first connection that works, for the menu bar icon.
     var working: (conn: Connection, reach: Reach)? {
         entries.values.filter { $0.reach != .no }.min { $0.conn.name < $1.conn.name }.map { ($0.conn, $0.reach) }
@@ -93,8 +99,9 @@ final class Watcher {
             DispatchQueue.main.async {
                 guard let self, !entry.removed else { return }
                 entry.working = false
-                if entry.reach != reach {
+                if entry.reach != reach || !entry.checked {
                     entry.reach = reach
+                    entry.checked = true
                     self.onChange?()
                 }
                 let every = TimeInterval(entry.conn.pingEvery ?? 10)

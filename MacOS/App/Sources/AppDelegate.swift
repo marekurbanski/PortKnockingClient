@@ -243,6 +243,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return keeper.isDirect ? .direct : .vpn
     }
 
+    /// Several connections have "Mark as working…" and only some of them work: the names for the tooltip.
+    /// The ones not checked yet don't count. nil = all of them work, or none.
+    private var partlyWorking: (up: [String], down: [String])? {
+        let marked = saved.filter { $0.directOK && $0.vpn != nil && $0.checkHost != nil && $0.pingEvery != nil }
+        let up = marked.filter { reach($0) != .no }
+        let down = marked.filter { conn in
+            guard isKept(conn) else { return watcher.isDown(conn) }
+            return keeper.state != .alive && keeper.state != .checking
+        }
+        return up.isEmpty || down.isEmpty ? nil : (up.map(\.name), down.map(\.name))
+    }
+
     private func keeperChanged() {
         watchOthers()
         if !knocking && iconReset == nil { showRestingIcon() }
@@ -283,24 +295,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// Green = works, yellow = only some of the marked connections work.
     private func showRestingIcon() {
-        guard let kept = keeper.connection else {
-            if let (conn, reach) = watcher.working {
-                setIcon("lock.shield.fill", color: .systemGreen)
-                statusItem.button?.toolTip = "\(conn.name): \(conn.checkHost ?? "") answers"
-                    + (reach == .direct ? " without the VPN" : "")
-            } else {
-                setIcon("lock.shield")
-                statusItem.button?.toolTip = "PortKnocker"
+        let partly = partlyWorking
+        let good: NSColor = partly == nil ? .systemGreen : .systemYellow
+        var tip = "PortKnocker"
+        if let kept = keeper.connection {
+            switch keeper.state {
+            case .checking, .alive:
+                setIcon("lock.shield.fill", color: reach(kept) != .no || partly != nil ? good : nil)
+            case .reconnecting: setIcon("dot.radiowaves.right")
+            case .failing, .waitingForNetwork, .neverAnswered:
+                setIcon("exclamationmark.shield", color: partly == nil ? nil : good)
             }
-            return
+            tip = "\(kept.name): \(keeperText)"
+        } else if let (conn, reach) = watcher.working {
+            setIcon("lock.shield.fill", color: good)
+            tip = "\(conn.name): \(conn.checkHost ?? "") answers" + (reach == .direct ? " without the VPN" : "")
+        } else {
+            setIcon("lock.shield")
         }
-        switch keeper.state {
-        case .checking, .alive: setIcon("lock.shield.fill", color: reach(kept) != .no ? .systemGreen : nil)
-        case .reconnecting: setIcon("dot.radiowaves.right")
-        case .failing, .waitingForNetwork, .neverAnswered: setIcon("exclamationmark.shield")
+        if let partly {
+            tip = "Works: \(partly.up.joined(separator: ", "))\nNo answer: \(partly.down.joined(separator: ", "))"
         }
-        statusItem.button?.toolTip = "\(kept.name): \(keeperText)"
+        statusItem.button?.toolTip = tip
     }
 
     private func setIcon(_ symbol: String, color: NSColor? = nil) {
@@ -320,8 +338,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             image.isTemplate = true
             return image
         }
-        return Updater.tinted(image, color, description: color == .systemRed
-                              ? "PortKnocker - update available" : "PortKnocker - connected")
+        let state = color == .systemRed ? "update available" : color == .systemYellow ? "partly connected" : "connected"
+        return Updater.tinted(image, color, description: "PortKnocker - \(state)")
     }
 
     private func resetIcon(after seconds: Double) {

@@ -122,6 +122,7 @@ address, e.g. 192.168.1.1.
 | Radio waves | Knocking or reconnecting |
 | Open padlock | The knock was sent (for a few seconds) |
 | **Green shield** | The host answers: the VPN works, or you don't need it here |
+| **Yellow shield** | Several connections have *Mark as working…*, but only some of them answer. Point at the icon to see which |
 | Shield with an exclamation mark | No answer, or there is no network |
 | Blinking red | A new version of PortKnocker is waiting (see [Updates](#updates)) |
 

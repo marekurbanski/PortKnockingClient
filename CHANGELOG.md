@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.4 - 2026-12-23
+
+### Added
+- **macOS app: yellow icon when only some connections work.** When several connections have *Mark as working when the
+  ping works without the VPN* and only some of them answer, the menu bar icon is yellow instead of green. Point at it to
+  see which ones work and which don't. In the menu nothing changes: the ones that work are green.
+
 ## 2.3 - 2026-12-23
 
 ### Updates (macOS and Windows)

@@ -10,5 +10,5 @@ using System.Runtime.InteropServices;
 [assembly: Guid("25d04946-e0d3-4001-aaed-996511419e49")]
 
 // Updated by build.sh from the VERSION file in the project root.
-[assembly: AssemblyVersion("2.3.0.0")]
-[assembly: AssemblyFileVersion("2.3.0.0")]
+[assembly: AssemblyVersion("2.4.0.0")]
+[assembly: AssemblyFileVersion("2.4.0.0")]
