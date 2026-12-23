@@ -50,6 +50,8 @@ namespace PortKnockingClient
             ReloadList(null);
             if (list.Items.Count > 0) list.SelectedIndex = 0; else ShowConnection(null);
 
+            Icon normal = tray.Icon, red = RedIcon(normal);
+            updater.Blink += () => tray.Icon = updater.IsRed ? red : normal;
             updater.Start();
             if (justUpdated)
                 Load += (s, e) => BeginInvoke(new Action(() => tray.ShowBalloonTip(5000, "PortKnocker was updated",
@@ -77,6 +79,28 @@ namespace PortKnockingClient
                 try { return Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
                 catch { return SystemIcons.Application; }
             }
+        }
+
+        /// <summary>The same icon in red: blinks in the tray when an update is waiting.</summary>
+        public static Icon RedIcon(Icon icon)
+        {
+            try
+            {
+                using (var source = new Icon(icon, 32, 32).ToBitmap())
+                using (var red = new Bitmap(source.Width, source.Height))
+                {
+                    for (int y = 0; y < source.Height; y++)
+                        for (int x = 0; x < source.Width; x++)
+                        {
+                            // Darker parts stay darker, so the shape is still visible.
+                            Color c = source.GetPixel(x, y);
+                            int light = (int)(c.GetBrightness() * 160);
+                            red.SetPixel(x, y, Color.FromArgb(c.A, 225, light, light));
+                        }
+                    return Icon.FromHandle(red.GetHicon());
+                }
+            }
+            catch { return SystemIcons.Warning; }
         }
 
         // ---- UI -------------------------------------------------------------------------------

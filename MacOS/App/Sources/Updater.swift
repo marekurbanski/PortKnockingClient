@@ -2,9 +2,11 @@ import AppKit
 
 /// Updates from GitHub Releases. The same file is used in iDracPaste, PortKnocker and MacLocker.
 ///
-/// - Automatic check (can be turned off): shortly after the app starts, then once a day. Only a new
-///   version that wasn't skipped is shown, in a window that doesn't take the keyboard focus.
-/// - Check Now: always answers, and shows a skipped version too.
+/// - Automatic check (can be turned off): shortly after the app starts, then every hour. A new version is
+///   shown with its release notes, in a window that doesn't take the keyboard focus.
+/// - Until you choose something there, the menu bar icon and "Updates" in the menu blink red. "Later" is
+///   quiet for a day, "Don't Notify Me About This Version" for good.
+/// - Check Now: always answers, and shows such a version too.
 /// - Update: downloads the source code of that release and runs its own install script. The app is
 ///   built on this Mac and signed with the same local certificate, so macOS keeps its permissions.
 ///   The script quits the running copy, replaces it in /Applications and starts the new one.
@@ -18,7 +20,8 @@ final class Updater: NSObject {
 
     private static let api = "https://api.github.com"
     private static let site = "https://github.com"
-    private static let checkEvery: TimeInterval = 24 * 3600
+    private static let checkEvery: TimeInterval = 3600
+    private static let remindEvery: TimeInterval = 24 * 3600
 
     private let name: String
     private let repo: String
@@ -27,12 +30,21 @@ final class Updater: NSObject {
     /// True when a window shouldn't pop up right now (e.g. iDracPaste is typing).
     var isBusy: () -> Bool = { false }
 
+    /// The app should draw its menu bar icon again, in red when `isRed`.
+    var onBlink: (() -> Void)?
+    private(set) var isRed = false
+
     private let defaults = UserDefaults.standard
     private var latest: Release?
+    private var remindedVersion: String?            // the two dates below are about this version
+    private var nextWindow = Date.distantPast       // the window isn't opened by itself before
+    private var quietUntil = Date.distantPast       // "Later": no blinking before
+    private var blinkTimer: Timer?
+    private weak var menuItem: NSMenuItem?          // "Updates" in the menu
     private var lastCheck = Date.distantPast
     private var timer: Timer?
     private var panel: NSPanel?
-    private var installing = false
+    private var installing = false { didSet { updateBlinking() } }
 
     /// - repo: "owner/name" on GitHub; script: install script inside the project;
     ///   environment: extra variables for the script (e.g. where the settings are kept).
@@ -77,7 +89,7 @@ final class Updater: NSObject {
     }
     private var skipped: String? {
         get { defaults.string(forKey: "updateSkippedVersion") }
-        set { defaults.set(newValue, forKey: "updateSkippedVersion") }
+        set { defaults.set(newValue, forKey: "updateSkippedVersion"); updateBlinking() }
     }
 
     // MARK: Start and menu
@@ -85,31 +97,33 @@ final class Updater: NSObject {
     func start() {
         reportLastUpdate()
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in self?.automaticCheck() }
-        let timer = Timer(timeInterval: 1800, repeats: true) { [weak self] _ in self?.automaticCheck() }
-        timer.tolerance = 300
+        let timer = Timer(timeInterval: 600, repeats: true) { [weak self] _ in self?.automaticCheck() }
+        timer.tolerance = 60
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
 
-    /// Adds "Updates ▸", and "Update to …" above it when a new version is waiting.
+    /// Adds "Updates ▸", with "Update to …" inside when a new version is waiting.
     func addMenuItems(to menu: NSMenu) {
-        if let latest, latest.version != skipped, !installing {
-            menu.addItem(ClosureMenuItem("Update to \(latest.version)…") { [weak self] in
-                self?.offer(latest, byUser: true)
-            })
-        }
         let sub = NSMenu()
         sub.autoenablesItems = false
+        if let latest, latest.version != skipped, !installing {
+            sub.addItem(ClosureMenuItem("Update to \(latest.version)…") { [weak self] in
+                self?.offer(latest, byUser: true)
+            })
+            sub.addItem(.separator())
+        }
         sub.addItem(ClosureMenuItem("Check Now") { [weak self] in self?.checkNow() })
         sub.addItem(ClosureMenuItem("Check Automatically", checked: autoCheck) { [weak self] in
             guard let self else { return }
             self.autoCheck.toggle()
+            self.updateBlinking()
             self.lastCheck = .distantPast
             self.automaticCheck()
         })
         sub.addItem(.separator())
         var lines = ["Version \(Self.currentVersion) (build \(Self.info("CFBundleVersion")))"]
-        if let skipped, Self.isNewer(skipped, than: Self.currentVersion) { lines.append("Skipped: \(skipped)") }
+        if let skipped, Self.isNewer(skipped, than: Self.currentVersion) { lines.append("No notifications about \(skipped)") }
         for line in lines {
             let item = NSMenuItem(title: line, action: nil, keyEquivalent: "")
             item.isEnabled = false
@@ -118,6 +132,62 @@ final class Updater: NSObject {
         let item = NSMenuItem(title: "Updates", action: nil, keyEquivalent: "")
         item.submenu = sub
         menu.addItem(item)
+        menuItem = item
+        paintMenuItem()
+    }
+
+    // MARK: Blinking
+
+    /// A new version is waiting and nothing was chosen yet.
+    private var needsAttention: Bool {
+        guard autoCheck, !installing, let latest else { return false }
+        return latest.version != skipped && Date() >= quietUntil
+    }
+
+    private func updateBlinking() {
+        guard needsAttention != (blinkTimer != nil) else { return }
+        if needsAttention {
+            // .common: it blinks in an open menu too.
+            let timer = Timer(timeInterval: 0.7, repeats: true) { [weak self] _ in self?.blink() }
+            RunLoop.main.add(timer, forMode: .common)
+            blinkTimer = timer
+            blink()
+        } else {
+            blinkTimer?.invalidate()
+            blinkTimer = nil
+            isRed = false
+            paintMenuItem()
+            onBlink?()
+        }
+    }
+
+    private func blink() {
+        // Steady red when "Reduce motion" is on in System Settings.
+        let red = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || !isRed
+        guard red != isRed else { return }
+        isRed = red
+        paintMenuItem()
+        onBlink?()
+    }
+
+    /// A menu bar symbol in one color. (Without a color the menu bar picks black or white by itself.)
+    static func tinted(_ image: NSImage, _ color: NSColor, description: String) -> NSImage {
+        let tinted = NSImage(size: image.size, flipped: false) { rect in
+            image.draw(in: rect)
+            color.set()
+            rect.fill(using: .sourceAtop)
+            return true
+        }
+        tinted.isTemplate = false
+        tinted.accessibilityDescription = description
+        return tinted
+    }
+
+    private func paintMenuItem() {
+        guard let menuItem else { return }
+        menuItem.attributedTitle = !isRed ? nil : NSAttributedString(string: menuItem.title, attributes: [
+            .foregroundColor: NSColor.systemRed, .font: NSFont.menuFont(ofSize: 0),
+        ])
     }
 
     // MARK: Checking
@@ -135,17 +205,24 @@ final class Updater: NSObject {
 
     /// Quiet: errors are ignored (it tries again later), a skipped version isn't shown.
     private func automaticCheck() {
-        guard autoCheck, !installing, Date().timeIntervalSince(lastCheck) >= Self.checkEvery else { return }
+        guard autoCheck, !installing else { return }
+        // A bit less than an hour, so the timer's inaccuracy doesn't make it wait for one more tick.
+        guard Date().timeIntervalSince(lastCheck) >= Self.checkEvery - 120 else { return }
         fetchLatest { [weak self] result in
             guard let self, case .success(let release) = result else { return }
             self.lastCheck = Date()
-            guard let release, release.version != self.skipped else { return }
+            guard let release, release.version != self.skipped, Date() >= self.nextWindow else { return }
             self.offerWhenFree(release)
         }
     }
 
+    private var offered: Release?       // the version in the window, nil when it shows something else
+
     private func offerWhenFree(_ release: Release) {
-        guard !installing, panel?.isVisible != true, autoCheck, release.version != skipped else { return }
+        // A window about this or an older version may still be open; other messages aren't replaced.
+        let open = panel?.isVisible == true
+        guard !installing, autoCheck, release == latest, release.version != skipped, Date() >= nextWindow,
+              !open || offered != nil else { return }
         if isBusy() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in self?.offerWhenFree(release) }
         } else {
@@ -192,22 +269,37 @@ final class Updater: NSObject {
                 return Release(version: version, tag: tag, notes: json["body"] as? String ?? "", page: page)
             }
             DispatchQueue.main.async {
-                if case .success(let release) = result { self?.latest = release }
+                if let self, case .success(let release) = result {
+                    self.latest = release
+                    if let release, release.version != self.remindedVersion {
+                        self.remindedVersion = release.version
+                        self.nextWindow = .distantPast
+                        self.quietUntil = .distantPast
+                    }
+                    self.updateBlinking()
+                }
                 done(result)
             }
         }.resume()
     }
 
     private func offer(_ release: Release, byUser: Bool) {
+        nextWindow = Date().addingTimeInterval(Self.remindEvery)
         show("\(name) \(release.version) is available",
              "You have version \(Self.currentVersion). The update is downloaded from GitHub and built on this "
              + "Mac, then \(name) restarts. Your settings stay.",
              notes: release.notes,
              buttons: [
                 ("Update", { [weak self] in self?.install(release) }),
-                ("Skip This Version", { [weak self] in self?.skipped = release.version }),
-                ("Later", {}),
+                ("Later", { [weak self] in
+                    guard let self else { return }
+                    self.quietUntil = Date().addingTimeInterval(Self.remindEvery)
+                    self.nextWindow = self.quietUntil
+                    self.updateBlinking()
+                }),
+                ("Don't Notify Me About This Version", { [weak self] in self?.skipped = release.version }),
              ], byUser: byUser)
+        offered = release
     }
 
     // MARK: Installing
@@ -356,14 +448,31 @@ final class Updater: NSObject {
 
     // MARK: Window
 
+    private static let width: CGFloat = 430
+
     private func progress(_ release: Release, _ text: String) {
         show("Updating to \(name) \(release.version)", text, buttons: [], byUser: false)
+    }
+
+    /// Release notes are Markdown: shown as plain text, with every point as one paragraph.
+    static func plainText(_ markdown: String) -> String {
+        var text = markdown.replacingOccurrences(of: "\r\n", with: "\n")
+        for (pattern, replacement) in [
+            (#"(?m)^#+ +|\*\*|`"#, ""),                    // headings, bold, code
+            (#"\*(\w[^*\n]*(\n[^*\n]+)?)\*"#, "$1"),     // italics
+            (#"(?<=\S)\n +(?=[^\s\-*])"#, " "),           // a point continued in the next line
+            (#"(?m)^[-*] +"#, "• "),
+        ] {
+            text = text.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression)
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// byUser = false: the window appears without taking the focus, so it never catches keys you type
     /// in another app. No buttons = something is in progress.
     private func show(_ title: String, _ text: String, notes: String = "",
                       buttons: [(String, () -> Void)], byUser: Bool) {
+        offered = nil
         let panel = self.panel ?? NSPanel(contentRect: .zero, styleMask: [.titled, .closable, .nonactivatingPanel],
                                           backing: .buffered, defer: true)
         self.panel = panel
@@ -382,21 +491,18 @@ final class Updater: NSObject {
         heading.font = .boldSystemFont(ofSize: 14)
         let body = NSTextField(wrappingLabelWithString: text)
         body.isSelectable = false
-        body.preferredMaxLayoutWidth = 360
+        body.preferredMaxLayoutWidth = Self.width
         let column = NSStackView(views: [heading, body])
         column.orientation = .vertical
         column.alignment = .leading
         column.spacing = 8
 
-        // Release notes are Markdown: shown as plain text, without the # and ** marks.
-        let trimmed = notes.replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "(?m)^#+ +|\\*\\*", with: "", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = Self.plainText(notes)
         if !trimmed.isEmpty {
             let scroll = NSTextView.scrollableTextView()
             scroll.borderType = .bezelBorder
             scroll.translatesAutoresizingMaskIntoConstraints = false
-            scroll.widthAnchor.constraint(equalToConstant: 360).isActive = true
+            scroll.widthAnchor.constraint(equalToConstant: Self.width).isActive = true
             scroll.heightAnchor.constraint(equalToConstant: 130).isActive = true
             if let view = scroll.documentView as? NSTextView {
                 view.isEditable = false
@@ -410,7 +516,7 @@ final class Updater: NSObject {
             let bar = NSProgressIndicator()
             bar.isIndeterminate = true
             bar.translatesAutoresizingMaskIntoConstraints = false
-            bar.widthAnchor.constraint(equalToConstant: 360).isActive = true
+            bar.widthAnchor.constraint(equalToConstant: Self.width).isActive = true
             bar.startAnimation(nil)
             column.addArrangedSubview(bar)
         } else {
@@ -436,7 +542,7 @@ final class Updater: NSObject {
         stack.alignment = .top
         stack.spacing = 16
         stack.edgeInsets = NSEdgeInsets(top: 18, left: 20, bottom: 18, right: 20)
-        column.widthAnchor.constraint(equalToConstant: 360).isActive = true
+        column.widthAnchor.constraint(equalToConstant: Self.width).isActive = true
         column.bottomAnchor.constraint(lessThanOrEqualTo: stack.bottomAnchor, constant: -18).isActive = true
         panel.contentView = stack
         let wasVisible = panel.isVisible

@@ -144,8 +144,10 @@ namespace PortKnockingClient
     }
 
     /// <summary>
-    /// When to check and what to show. Automatic check: shortly after the start, then once a day; only a version
-    /// that wasn't skipped is shown. Check Now always answers and shows a skipped version too.
+    /// When to check and what to show. Automatic check: shortly after the start, then every hour. Until something
+    /// is chosen in the window with the new version, the tray icon and "Updates" in its menu blink red. "Later" is
+    /// quiet for a day, "Don't Notify Me About This Version" for good. Check Now always answers and shows such a
+    /// version too.
     /// </summary>
     public class Updater
     {
@@ -158,12 +160,22 @@ namespace PortKnockingClient
         UpdateForm form;
         Release latest;
         bool installing;
+        Version remindedVersion;                        // the two dates below are about this version
+        DateTime nextWindow = DateTime.MinValue;        // the window isn't opened by itself before
+        DateTime quietUntil = DateTime.MinValue;        // "Later": no blinking before
+        readonly Timer blinkTimer = new Timer { Interval = 700 };
+        ToolStripMenuItem menuItem;                     // "Updates" in the tray menu
+
+        /// <summary>The tray icon should be drawn again, in red when IsRed.</summary>
+        public event Action Blink;
+        public bool IsRed { get; private set; }
 
         public Updater(Func<bool> isBusy, Action<string> restart)
         {
             this.isBusy = isBusy;
             this.restart = restart;
             timer.Tick += (s, e) => { timer.Interval = 10 * 60 * 1000; AutomaticCheck(); };
+            blinkTimer.Tick += (s, e) => SetRed(!IsRed);
         }
 
         public void Start()
@@ -175,7 +187,7 @@ namespace PortKnockingClient
         public bool AutoCheck
         {
             get { return Read("UpdateAutoCheck") != "0"; }
-            set { Write("UpdateAutoCheck", value ? "1" : "0"); lastCheck = DateTime.MinValue; AutomaticCheck(); }
+            set { Write("UpdateAutoCheck", value ? "1" : "0"); UpdateBlinking(); lastCheck = DateTime.MinValue; AutomaticCheck(); }
         }
 
         static string Skipped
@@ -199,31 +211,61 @@ namespace PortKnockingClient
 
         public void AddMenuItems(ToolStripItemCollection items)
         {
+            var sub = new ToolStripMenuItem("Updates");
             if (latest != null && !IsSkipped(latest) && !installing)
             {
                 var release = latest;
-                items.Add("Update to " + UpdateSource.Show(release.Version) + "...", null, (s, e) => Offer(release, true));
+                sub.DropDownItems.Add("Update to " + UpdateSource.Show(release.Version) + "...", null, (s, e) => Offer(release, true));
+                sub.DropDownItems.Add(new ToolStripSeparator());
             }
-            var sub = new ToolStripMenuItem("Updates");
             sub.DropDownItems.Add("Check Now", null, (s, e) => CheckNow());
             sub.DropDownItems.Add(new ToolStripMenuItem("Check Automatically", null, (s, e) => AutoCheck = !AutoCheck) { Checked = AutoCheck });
             sub.DropDownItems.Add(new ToolStripSeparator());
             sub.DropDownItems.Add(new ToolStripMenuItem("Version " + UpdateSource.Show(UpdateSource.Current)) { Enabled = false });
             var skipped = UpdateSource.ParseTag(Skipped);
             if (skipped != null && skipped > UpdateSource.Current)
-                sub.DropDownItems.Add(new ToolStripMenuItem("Skipped: " + Skipped) { Enabled = false });
+                sub.DropDownItems.Add(new ToolStripMenuItem("No notifications about " + Skipped) { Enabled = false });
             items.Add(sub);
+            menuItem = sub;
+            if (IsRed) menuItem.ForeColor = Color.Red;
+        }
+
+        /// <summary>Blinks when a new version is waiting and nothing was chosen yet.</summary>
+        void UpdateBlinking()
+        {
+            bool blink = AutoCheck && !installing && latest != null && !IsSkipped(latest) && DateTime.Now >= quietUntil;
+            if (blink == blinkTimer.Enabled) return;
+            blinkTimer.Enabled = blink;
+            SetRed(blink);
+        }
+
+        void SetRed(bool red)
+        {
+            IsRed = red;
+            if (menuItem != null && !menuItem.IsDisposed) menuItem.ForeColor = red ? Color.Red : SystemColors.MenuText;
+            if (Blink != null) Blink();
+        }
+
+        async Task FindLatest()
+        {
+            latest = await Task.Run(() => UpdateSource.Latest());
+            if (latest != null && latest.Version != remindedVersion)
+            {
+                remindedVersion = latest.Version;
+                nextWindow = quietUntil = DateTime.MinValue;
+            }
+            UpdateBlinking();
         }
 
         /// <summary>Quiet: errors are ignored (it tries again later), a skipped version isn't shown.</summary>
         async void AutomaticCheck()
         {
-            if (!AutoCheck || installing || isBusy() || DateTime.Now - lastCheck < TimeSpan.FromDays(1)) return;
-            try { latest = await Task.Run(() => UpdateSource.Latest()); }
+            if (!AutoCheck || installing || isBusy() || DateTime.Now - lastCheck < TimeSpan.FromMinutes(58)) return;
+            try { await FindLatest(); }
             catch { return; }
-            if (latest != null && !IsSkipped(latest))
+            if (latest != null && !IsSkipped(latest) && DateTime.Now >= nextWindow)
             {
-                if (installing || isBusy() || (form != null && form.Visible)) return;       // next time
+                if (installing || isBusy()) return;       // next time
                 Offer(latest, false);
             }
             lastCheck = DateTime.Now;
@@ -232,7 +274,7 @@ namespace PortKnockingClient
         public async void CheckNow()
         {
             if (installing) return;
-            try { latest = await Task.Run(() => UpdateSource.Latest()); }
+            try { await FindLatest(); }
             catch (Exception ex)
             {
                 Message("Couldn't check for updates", ex.Message, MessageBoxIcon.Warning);
@@ -253,10 +295,12 @@ namespace PortKnockingClient
 
         void Offer(Release release, bool byUser)
         {
+            nextWindow = DateTime.Now.AddDays(1);
             if (form != null) form.Dispose();
             form = new UpdateForm(release, byUser);
             form.UpdateClicked += () => Install(release);
-            form.SkipClicked += () => { Skipped = UpdateSource.Show(release.Version); form.Close(); };
+            form.SkipClicked += () => { Skipped = UpdateSource.Show(release.Version); UpdateBlinking(); form.Close(); };
+            form.LaterClicked += () => { nextWindow = quietUntil = DateTime.Now.AddDays(1); UpdateBlinking(); form.Close(); };
             form.Show();
             if (byUser) form.Activate();
         }
@@ -265,6 +309,7 @@ namespace PortKnockingClient
         {
             installing = true;
             Skipped = "";
+            UpdateBlinking();
             form.ShowProgress();
             string exe = Application.ExecutablePath;
             try
@@ -274,6 +319,7 @@ namespace PortKnockingClient
             catch (Exception ex)
             {
                 installing = false;
+                UpdateBlinking();
                 form.Close();
                 string hint = ex is UnauthorizedAccessException
                     ? "\r\n\r\nPortKnocker can't write to its own folder. Move it to another folder, or download the new version by hand." : "";
@@ -287,10 +333,10 @@ namespace PortKnockingClient
         }
     }
 
-    /// <summary>"PortKnocker x.y is available": Update / Skip This Version / Later.</summary>
+    /// <summary>"PortKnocker x.y is available": Update / Later / Don't Notify Me About This Version.</summary>
     class UpdateForm : Form
     {
-        public event Action UpdateClicked, SkipClicked;
+        public event Action UpdateClicked, SkipClicked, LaterClicked;
         readonly bool takeFocus;
         readonly FlowLayoutPanel buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill };
         readonly ProgressBar progress = new ProgressBar { Style = ProgressBarStyle.Marquee, Dock = DockStyle.Fill, Visible = false };
@@ -315,8 +361,7 @@ namespace PortKnockingClient
             var panel = new TableLayoutPanel { AutoSize = true, ColumnCount = 1 };
             panel.Controls.Add(new Label { Text = "PortKnocker " + version + " is available", AutoSize = true, Font = new Font("Segoe UI", 11F, FontStyle.Bold) });
             panel.Controls.Add(text);
-            // Release notes are Markdown: shown as plain text, without the # and ** marks.
-            string notes = Regex.Replace(release.Notes.Replace("\r\n", "\n"), @"(?m)^#+ +|\*\*", "").Trim();
+            string notes = PlainText(release.Notes);
             if (notes.Length > 0)
                 panel.Controls.Add(new TextBox
                 {
@@ -327,14 +372,24 @@ namespace PortKnockingClient
 
             var update = new Button { Text = "Update", AutoSize = true };
             update.Click += (s, e) => UpdateClicked();
-            var skip = new Button { Text = "Skip This Version", AutoSize = true };
+            var skip = new Button { Text = "Don't Notify Me About This Version", AutoSize = true };
             skip.Click += (s, e) => SkipClicked();
             var later = new Button { Text = "Later", AutoSize = true };
-            later.Click += (s, e) => Close();
-            buttons.Controls.AddRange(new Control[] { update, skip, later });
+            later.Click += (s, e) => LaterClicked();
+            buttons.Controls.AddRange(new Control[] { update, later, skip });
             panel.Controls.Add(buttons);
             if (takeFocus) AcceptButton = update;
             Controls.Add(panel);
+        }
+
+        /// <summary>Release notes are Markdown: shown as plain text, with every point as one paragraph.</summary>
+        public static string PlainText(string markdown)
+        {
+            string text = markdown.Replace("\r\n", "\n");
+            text = Regex.Replace(text, @"(?m)^#+ +|\*\*|`", "");                       // headings, bold, code
+            text = Regex.Replace(text, @"\*(\w[^*\n]*(\n[^*\n]+)?)\*", "$1");         // italics
+            text = Regex.Replace(text, @"(?<=\S)\n +(?=[^\s\-*])", " ");               // a point continued in the next line
+            return Regex.Replace(text, @"(?m)^[-*] +", "\u2022 ").Trim();
         }
 
         public void ShowProgress()

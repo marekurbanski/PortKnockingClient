@@ -10,9 +10,9 @@ sees the right packets, on the right ports, with the right letters, in the right
 ports for **your IP address only**, for a limited time. For everyone else the ports simply don't exist.
 
 <p align="center">
-  <img src="screenshots/main_menu.png" width="255" alt="PortKnocker menu (macOS)">
+  <img src="screenshots/main_menu.png" width="320" alt="PortKnocker menu (macOS)">
   &nbsp;
-  <img src="screenshots/settings.png" width="420" alt="PortKnocker new connection window (macOS)">
+  <img src="screenshots/settings.png" width="430" alt="PortKnocker connection window (macOS)">
 </p>
 
 ## Why it's so effective
@@ -73,28 +73,8 @@ secret sequences never end up in git.
 - **Click a connection** to knock. When it's done, a short message under the menu bar tells you how many
   packets went out, and you can connect.
 - **New Connection…**, **Edit**, **Delete** - manage connections without touching files.
-- **Connect a VPN after the knock** (optional) - in the connection's window pick one of the VPNs already set up
-  in System Settings > VPN in *Then connect VPN*. After the knock PortKnocker waits (1 second by default)
-  and connects it, then tells you whether it worked. The server, user name and passwords stay in macOS;
-  PortKnocker only starts the VPN. Disconnect it as usual, in macOS.
-- **Keep it connected** (optional) - enter a *Host to check*: an address that answers pings only when you're
-  connected, e.g. the router's address inside the VPN. Then turn on:
-  - *Keep connected: ping every … seconds* - regular traffic, so an idle VPN isn't dropped;
-  - *Reconnect when there is no answer for … seconds* - disconnects the dead VPN, knocks again and connects
-    the VPN again. It also works when you move to another Wi-Fi or internet provider, where the router
-    doesn't know your new IP address yet;
-  - *Mark as working when the ping works without the VPN* - for networks where you don't need the VPN, e.g. in
-    the office. PortKnocker checks such a connection all the time, also before you click it, and shows it in
-    green with *works without the VPN*. It never knocks or connects by itself because of this option. Use it
-    only with an address that is unique to that network: in another network a different device may have the
-    same address, e.g. 192.168.1.1.
-
-  While the VPN works and the host answers, the connection in the menu and the menu bar icon are **green**.
-
-  This applies to the last such connection you clicked. The menu shows its state and has **Disconnect** -
-  use it to end the connection: a VPN disconnected in macOS settings would be connected again. When the router
-  doesn't answer, the pauses between tries grow up to 5 minutes. A host that has never answered doesn't break a
-  working VPN; the menu tells you to check the address. The log is `~/Library/Logs/PortKnocker.log`.
+- **VPN** - connect a VPN right after the knock, keep it connected and see in the menu bar that it works
+  (see [VPN: connect it, keep it, see it](#vpn-connect-it-keep-it-see-it)).
 - **Open Connections Folder** - the `.knock` files, in `MacOS/.config` of this project
   (`build.sh` stores that path in the app; macOS may ask once to allow access to the Documents folder).
 - **Updates** - check for a new version and install it (see [Updates](#updates)).
@@ -111,6 +91,52 @@ it. If your router is in the local network, macOS asks once for "Local Network" 
 
 You can also knock from the terminal: `/Applications/PortKnocker.app/Contents/MacOS/PortKnocker --knock office`
 (`--list` shows the connections). It connects the VPN too, if the connection has one.
+
+### VPN: connect it, keep it, see it
+
+Everything is optional and set for each connection in its window (**New Connection…** or **Edit**).
+
+**1. Connect a VPN after the knock.** In *Then connect VPN* pick one of the VPNs already set up in System Settings >
+VPN. After the knock PortKnocker waits (1 second, or the time you enter) and connects it, then tells you whether it
+worked. The server, user name and passwords stay in macOS; PortKnocker only starts the VPN.
+
+**2. Keep it connected.** Enter a *Host to check*: an address that answers pings only when you're connected, e.g.
+the router's address inside the VPN. Then turn on:
+
+- *Keep connected: ping every … seconds* - regular traffic, so an idle VPN isn't dropped;
+- *Reconnect when there is no answer for … seconds* - PortKnocker disconnects the dead VPN, knocks again and
+  connects the VPN again. This is what you need when you move to another Wi-Fi or internet provider: the router
+  doesn't know your new IP address yet, so the VPN alone couldn't come back.
+
+**3. Know when you don't need the VPN.** In some networks, e.g. in the office, you reach the same host directly. With
+*Mark as working when the ping works without the VPN* PortKnocker checks such a connection all the time, also before
+you click it, and shows it in green with *works without the VPN*. This option never knocks or connects by itself. Use
+it only with an address that is unique to that network: in another network a different device may have the same
+address, e.g. 192.168.1.1.
+
+**What the menu bar icon means:**
+
+| Icon | Meaning |
+|---|---|
+| Outlined shield | Nothing is being checked |
+| Radio waves | Knocking or reconnecting |
+| Open padlock | The knock was sent (for a few seconds) |
+| **Green shield** | The host answers: the VPN works, or you don't need it here |
+| Shield with an exclamation mark | No answer, or there is no network |
+| Blinking red | A new version of PortKnocker is waiting (see [Updates](#updates)) |
+
+The working connection is green in the menu too.
+
+**Good to know:**
+
+- PortKnocker looks after the last connection with *Keep connected* that you clicked. The top of the menu shows its state.
+- To end the connection, use **Disconnect** in PortKnocker's menu. A VPN disconnected in macOS settings would be
+  connected again.
+- When the router doesn't answer, the pauses between tries grow up to 5 minutes. Without a network it waits, and
+  checks again as soon as the network is back.
+- A single lost ping isn't treated as an outage.
+- A host that has never answered doesn't break a working VPN; the menu tells you to check the address.
+- The log is `~/Library/Logs/PortKnocker.log`. It never contains the knock sequence.
 
 ## Windows app
 
@@ -133,17 +159,26 @@ To build it yourself: open `Windows/PortKnockingClient.sln` in Visual Studio, or
 ## Updates
 
 *Updates ▸ Check Now* in the macOS menu or the Windows tray menu asks GitHub for the newest [release](https://github.com/marekurbanski/PortKnockingClient/releases).
-With *Check Automatically* (on by default) PortKnocker also checks by itself shortly after it starts and then once a day.
-When there is a new version, a window shows what's new:
+With *Check Automatically* (on by default) PortKnocker also checks by itself shortly after it starts and then every hour.
+When there is a new version, a window shows what's new. Until you choose something there, the icon and *Updates* in its
+menu blink red:
+
+<p align="center">
+  <img src="screenshots/update_menu.png" width="370" alt="PortKnocker: a new version is waiting">
+  &nbsp;
+  <img src="screenshots/update_window.png" width="430" alt="PortKnocker: what's new">
+</p>
 
 - **Update** - installs it and restarts the app. Your connections stay. If something goes wrong, the old version stays.
   - macOS: downloads the source code of that release and builds it on your Mac, signed with the same local
     certificate (the log is `~/Library/Logs/PortKnocker-update.log`). The project folder isn't changed: run
     `git pull` before you build from it again.
   - Windows: downloads the new `PortKnocker.exe` and replaces the one you use;
-- **Skip This Version** - you won't be told about this version again, only about a newer one.
-  *Check Now* still shows it;
-- **Later** - asks again the next day or after a restart.
+- **Later** - quiet for a day (or until a restart), then it asks again;
+- **Don't Notify Me About This Version** - you won't be told about this version again, only about a newer one.
+  *Check Now* still shows it. To never be told about any version, turn off *Check Automatically*.
+
+Just closing the window doesn't stop the blinking: it reminds you until you choose.
 
 The check only reads the public release page on GitHub; nothing about you or your settings is sent.
 

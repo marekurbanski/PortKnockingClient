@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.3 - 2026-12-23
+
+### Updates (macOS and Windows)
+- **Checked every hour.** With *Updates ▸ Check Automatically* (on by default) PortKnocker asks GitHub for a new
+  version shortly after it starts and then every hour. Before it was once a day.
+- **A window shows what's new.** It opens by itself, with the version you have, the new version and the list of
+  changes. It doesn't take the keyboard focus, so it never catches what you type.
+- **Red until you choose.** While a new version is waiting, the menu bar / tray icon blinks red, and so does *Updates* in
+  its menu. Closing the window without choosing doesn't stop it. On macOS, with *Reduce motion* on in System Settings it
+  stays red instead of blinking.
+- **Three choices.** *Update* installs the new version and restarts PortKnocker. *Later* is quiet for a day.
+  *Don't Notify Me About This Version* ends the windows and the blinking for that version; the next one is
+  announced as usual.
+- **Check Now always answers** and also shows a version you didn't want to be notified about.
+- **Update to …** is now inside the *Updates* menu, and the list of changes is easier to read.
+
+### New since 2.1, if you skipped 2.2 (macOS)
+- **VPN after the knock.** A connection can start one of the VPNs from System Settings by itself, 1 second after
+  the knock or after the time you set. Passwords stay in macOS.
+- **Keeps the VPN connected.** Pings a *Host to check* every few seconds. When it stops answering, PortKnocker
+  disconnects the dead VPN, knocks again and connects it again - also after you change Wi-Fi or internet provider.
+- **Green when it works.** The connection in the menu and the menu bar icon are green while the VPN is connected
+  and the host answers.
+- **Green without the VPN too.** With *Mark as working when the ping works without the VPN* you can see that you're
+  in a network where the VPN isn't needed.
+
 ## 2.2 - 2026-12-23
 
 ### Added

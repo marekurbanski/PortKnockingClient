@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var knocking = false
     private let updater = Updater(name: "PortKnocker", repo: "marekurbanski/PortKnockingClient", script: "MacOS/build.sh",
                                   environment: ["PORTKNOCKER_DIR": ConnectionStore.folder.path])
+    private var icon: (symbol: String, color: NSColor?) = ("lock.shield", nil)
     private var iconReset: DispatchWorkItem?
     private let keeper = Keeper()
     private let watcher = Watcher()
@@ -26,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.autoenablesItems = false
         statusItem.menu = menu
         updater.isBusy = { [weak self] in self.map { $0.knocking || $0.keeper.isReconnecting } ?? false }
+        updater.onBlink = { [weak self] in self?.drawIcon() }
         updater.start()
         keeper.isBlocked = { [weak self] in self?.knocking ?? false }
         keeper.onChange = { [weak self] in self?.keeperChanged() }
@@ -302,7 +304,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func setIcon(_ symbol: String, color: NSColor? = nil) {
-        statusItem.button?.image = Self.icon(symbol, color: color)
+        icon = (symbol, color)
+        drawIcon()
+    }
+
+    /// The current icon, or its red version when an update is waiting (the updater makes it blink).
+    private func drawIcon() {
+        statusItem.button?.image = Self.icon(icon.symbol, color: updater.isRed ? .systemRed : icon.color)
     }
 
     /// Without a color the menu bar picks black or white by itself (template image).
@@ -312,15 +320,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             image.isTemplate = true
             return image
         }
-        let tinted = NSImage(size: image.size, flipped: false) { rect in
-            image.draw(in: rect)
-            color.set()
-            rect.fill(using: .sourceAtop)
-            return true
-        }
-        tinted.isTemplate = false
-        tinted.accessibilityDescription = "PortKnocker - connected"
-        return tinted
+        return Updater.tinted(image, color, description: color == .systemRed
+                              ? "PortKnocker - update available" : "PortKnocker - connected")
     }
 
     private func resetIcon(after seconds: Double) {
