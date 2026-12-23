@@ -6,6 +6,17 @@ final class EditorWindow: NSObject, NSWindowDelegate {
     private let nameField = NSTextField()
     private let hostField = NSTextField()
     private let delayField = NSTextField()
+    private let vpnPopup = NSPopUpButton()
+    private let vpnDelayField = NSTextField()
+    private let checkHostField = NSTextField()
+    private let pingBox = NSButton(checkboxWithTitle: "Keep connected: ping every", target: nil, action: nil)
+    private let pingField = NSTextField()
+    private let pingLabel = NSTextField(labelWithString: "seconds")
+    private let reconnectBox = NSButton(checkboxWithTitle: "Reconnect when there is no answer for", target: nil, action: nil)
+    private let reconnectField = NSTextField()
+    private let reconnectLabel = NSTextField(labelWithString: "seconds")
+    private let directBox = NSButton(checkboxWithTitle: "Mark as working when the ping works without the VPN", target: nil, action: nil)
+    private let vpnDelayLabel = NSTextField(labelWithString: "seconds after the knock")
     private let sequenceView = NSTextView()
     private var original: Connection?
     private let onSave: (Connection) -> Void
@@ -27,6 +38,60 @@ final class EditorWindow: NSObject, NSWindowDelegate {
             delayField.stringValue = "500"
             window.title = "New Connection"
         }
+        fillVPN(conn)
+        checkHostField.stringValue = conn?.checkHost ?? ""
+        pingBox.state = conn?.pingEvery != nil ? .on : .off
+        pingField.stringValue = String(conn?.pingEvery ?? 10)
+        reconnectBox.state = conn?.reconnectAfter != nil ? .on : .off
+        reconnectField.stringValue = String(conn?.reconnectAfter ?? 30)
+        directBox.state = conn?.directOK == true ? .on : .off
+        checkChanged()
+    }
+
+    /// The VPNs from System Settings. A saved VPN that no longer exists stays on the list, marked.
+    private func fillVPN(_ conn: Connection?) {
+        let names = VPN.list().map(\.name)
+        vpnPopup.removeAllItems()
+        // Through the menu: addItem(withTitle:) would drop VPNs with the same name.
+        func add(_ title: String, _ value: String?) {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.representedObject = value
+            vpnPopup.menu?.addItem(item)
+        }
+        add("Don't connect", nil)
+        vpnPopup.menu?.addItem(.separator())
+        for name in names { add(name, name) }
+        if let saved = conn?.vpn, !names.contains(saved) { add("\(saved) (not found)", saved) }
+        if names.isEmpty && conn?.vpn == nil {
+            let none = NSMenuItem(title: "No VPN in System Settings", action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            vpnPopup.menu?.addItem(none)
+            vpnPopup.autoenablesItems = false
+        }
+        let index = vpnPopup.itemArray.firstIndex { $0.representedObject as? String == conn?.vpn && !$0.isSeparatorItem }
+        vpnPopup.selectItem(at: index ?? 0)
+        let ms = conn?.vpnDelayMs ?? Connection.defaultVPNDelayMs
+        vpnDelayField.stringValue = ms % 1000 == 0 ? String(ms / 1000) : String(Double(ms) / 1000)
+        vpnChanged()
+    }
+
+    /// Reconnecting depends on the ping, so it can be chosen only with the ping on.
+    @objc private func checkChanged() {
+        let ping = pingBox.state == .on
+        let reconnect = ping && reconnectBox.state == .on
+        pingField.isEnabled = ping
+        pingLabel.textColor = ping ? .labelColor : .disabledControlTextColor
+        reconnectBox.isEnabled = ping
+        directBox.isEnabled = ping && vpnPopup.selectedItem?.representedObject != nil
+        reconnectField.isEnabled = reconnect
+        reconnectLabel.textColor = reconnect ? .labelColor : .disabledControlTextColor
+    }
+
+    @objc private func vpnChanged() {
+        let on = vpnPopup.selectedItem?.representedObject != nil
+        vpnDelayField.isEnabled = on
+        vpnDelayLabel.textColor = on ? .labelColor : .disabledControlTextColor
+        checkChanged()
     }
 
     func show() {
@@ -44,11 +109,11 @@ final class EditorWindow: NSObject, NSWindowDelegate {
     }
 
     private func build() {
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 440),
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 510, height: 640),
                           styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.minSize = NSSize(width: 420, height: 400)
+        window.minSize = NSSize(width: 500, height: 600)
 
         nameField.placeholderString = "e.g. Office router"
         hostField.placeholderString = "router's public IP or host name"
@@ -70,11 +135,45 @@ final class EditorWindow: NSObject, NSWindowDelegate {
         scroll.documentView = sequenceView
         scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 140).isActive = true
 
+        vpnPopup.target = self
+        vpnPopup.action = #selector(vpnChanged)
+        vpnPopup.toolTip = "VPNs from System Settings > VPN. macOS uses the passwords saved there."
+        vpnPopup.widthAnchor.constraint(lessThanOrEqualToConstant: 290).isActive = true
+        vpnDelayField.placeholderString = "1"
+        vpnDelayField.alignment = .right
+        vpnDelayField.widthAnchor.constraint(equalToConstant: 50).isActive = true
+        let vpnDelay = NSStackView(views: [vpnDelayField, vpnDelayLabel])
+        vpnDelay.spacing = 6
+
+        checkHostField.placeholderString = "IP that answers when connected, e.g. 192.168.88.1"
+        for box in [pingBox, reconnectBox] {
+            box.target = self
+            box.action = #selector(checkChanged)
+        }
+        reconnectBox.toolTip = "Disconnects the VPN, knocks again and connects the VPN again - "
+            + "for example after you switch to another Wi-Fi or internet provider."
+        directBox.toolTip = "For networks where you don't need the VPN, e.g. in the office: the connection is green when "
+            + "the host answers directly, also before you click it."
+        for field in [pingField, reconnectField] {
+            field.alignment = .right
+            field.widthAnchor.constraint(equalToConstant: 50).isActive = true
+        }
+        let ping = NSStackView(views: [pingBox, pingField, pingLabel])
+        let reconnect = NSStackView(views: [reconnectBox, reconnectField, reconnectLabel])
+        for row in [ping, reconnect] { row.spacing = 6 }
+
         let grid = NSGridView(views: [
             [label("Name:"), nameField],
             [label("Host:"), hostField],
             [label("Delay (ms):"), delayField],
+            [label("Then connect VPN:"), vpnPopup],
+            [NSGridCell.emptyContentView, vpnDelay],
+            [label("Host to check:"), checkHostField],
+            [NSGridCell.emptyContentView, ping],
+            [NSGridCell.emptyContentView, reconnect],
+            [NSGridCell.emptyContentView, directBox],
         ])
+        grid.cell(for: vpnPopup)?.xPlacement = .leading
         grid.column(at: 0).xPlacement = .trailing
         grid.rowSpacing = 8
         grid.columnSpacing = 8
@@ -125,10 +224,47 @@ final class EditorWindow: NSObject, NSWindowDelegate {
         guard !name.isEmpty else { return complain("Enter a name for this connection.") }
         guard !host.isEmpty else { return complain("Enter the router's address (IP or host name).") }
 
+        let vpn = vpnPopup.selectedItem?.representedObject as? String
+        let seconds = vpnDelayField.stringValue.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        let vpnDelay = seconds.isEmpty ? 1 : Double(seconds)
+        if vpn != nil {
+            guard let vpnDelay, (0...60).contains(vpnDelay) else {
+                return complain("The VPN delay must be 0-60 seconds, e.g. 1 or 0.5.")
+            }
+        }
+
+        let checkHost = checkHostField.stringValue.trimmingCharacters(in: .whitespaces)
+        guard checkHost.isEmpty || Connection.isValidHost(checkHost) else {
+            return complain("\"\(checkHost)\" isn't an IP address or host name.")
+        }
+        var pingEvery: Int?, reconnectAfter: Int?
+        if pingBox.state == .on {
+            guard !checkHost.isEmpty else {
+                return complain("Enter the host to check: an address that answers pings when you're connected, "
+                                + "for example the router's address inside the VPN.")
+            }
+            pingEvery = Int(pingField.stringValue.trimmingCharacters(in: .whitespaces))
+            guard let pingEvery, Connection.pingEveryRange.contains(pingEvery) else {
+                return complain("Ping every: enter 1-3600 seconds.")
+            }
+            if reconnectBox.state == .on {
+                reconnectAfter = Int(reconnectField.stringValue.trimmingCharacters(in: .whitespaces))
+                guard let reconnectAfter, Connection.reconnectAfterRange.contains(reconnectAfter) else {
+                    return complain("Reconnect: enter 5-3600 seconds.")
+                }
+            }
+        }
+
         let text = "name = \(name)\nhost = \(host)\ndelay = \(delay.isEmpty ? "500" : delay)\n" + sequenceView.string
         do {
             var conn = try Connection.parse(text, defaultName: name)
             conn.fileURL = original?.fileURL
+            conn.vpn = vpn
+            conn.checkHost = checkHost.isEmpty ? nil : checkHost
+            conn.pingEvery = pingEvery
+            conn.reconnectAfter = reconnectAfter
+            conn.directOK = pingEvery != nil && vpn != nil && directBox.state == .on
+            if vpn != nil, let vpnDelay { conn.vpnDelayMs = Int((vpnDelay * 1000).rounded()) }
             onSave(conn)
             window.close()
         } catch {

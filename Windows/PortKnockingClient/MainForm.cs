@@ -265,6 +265,7 @@ namespace PortKnockingClient
             {
                 var c = Connection.Parse(text, name);
                 c.FilePath = current == null ? null : current.FilePath;
+                if (current != null) c.MacLines = current.MacLines;
                 return c;
             }
             catch (FormatException ex)

@@ -26,6 +26,9 @@ namespace PortKnockingClient
     ///   41234,K
     ///   52011,n
     ///
+    /// The settings in MacSettings (VPN after the knock, keeping the connection alive) are used only by the
+    /// macOS app. They are kept as they are, so editing the file on Windows doesn't lose them.
+    ///
     /// Also accepted: "host,port,text" lines (Bash client) and the 1.0 format
     /// "host;port;count;delay" (sends "." count times).
     /// </summary>
@@ -36,6 +39,8 @@ namespace PortKnockingClient
         public string Name = "";
         public string Host = "";
         public int DelayMs = 500;
+        static readonly string[] MacSettings = { "vpn", "vpn_delay", "check_host", "ping_every", "reconnect_after", "direct_ok" };
+        public List<string> MacLines = new List<string>();      // "key = value"
         public List<Knock> Knocks = new List<Knock>();
         public string FilePath;
 
@@ -68,6 +73,7 @@ namespace PortKnockingClient
                             conn.DelayMs = ms;
                             break;
                         default:
+                            if (MacSettings.Contains(key)) { conn.MacLines.Add(key + " = " + value); break; }
                             throw new FormatException("Line " + lineNo + ": unknown setting '" + key + "'");
                     }
                     continue;
@@ -157,6 +163,7 @@ namespace PortKnockingClient
                      + "name  = " + Name + "\r\n"
                      + "host  = " + Host + "\r\n"
                      + "delay = " + DelayMs + "\r\n"
+                     + string.Concat(MacLines.Select(l => l + "\r\n"))
                      + "# port,text - one UDP packet per line, sent in this order\r\n"
                      + SequenceText.Replace("\r\n", "\n").Replace("\n", "\r\n") + "\r\n";
             }

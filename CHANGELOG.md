@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.2 - 2026-12-23
+
+### Added
+- **macOS app: connect a VPN after the knock.** Pick one of the VPNs from System Settings in the connection's
+  window; it is connected 1 second after the knock (the delay can be changed).
+- **macOS app: keep the connection alive.** Pings a host every few seconds and, when it stops answering, knocks
+  again and connects the VPN again - also after a change of Wi-Fi or internet provider. The connection and
+  the menu bar icon are green while the VPN works. State and *Disconnect* in the menu, log in
+  `~/Library/Logs/PortKnocker.log`.
+- **macOS app: networks where the VPN isn't needed.** A connection can also be marked as working (green) when its
+  host answers without the VPN.
+- New optional settings in `.knock` files: `vpn`, `vpn_delay`, `check_host`, `ping_every`, `reconnect_after`,
+  `direct_ok`. The Windows app and `knock.sh` accept them and the Windows app keeps them when you edit a
+  connection. Older versions can't read files with them.
+
 ## 2.1 - 2026-12-20
 
 ### Added

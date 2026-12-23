@@ -11,24 +11,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let updater = Updater(name: "PortKnocker", repo: "marekurbanski/PortKnockingClient", script: "MacOS/build.sh",
                                   environment: ["PORTKNOCKER_DIR": ConnectionStore.folder.path])
     private var iconReset: DispatchWorkItem?
+    private let keeper = Keeper()
+    private let watcher = Watcher()
+    private var saved: [Connection] = []        // as last read from the folder
+    private var reconnectReported = false
+    private var keptLine: NSMenuItem?                                  // in the open menu
+    private var connectionItems: [(conn: Connection, item: NSMenuItem)] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         ConnectionStore.ensureFolder()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        setIcon("lock.shield")
-        statusItem.button?.toolTip = "PortKnocker"
+        showRestingIcon()
         menu.delegate = self
         menu.autoenablesItems = false
         statusItem.menu = menu
-        updater.isBusy = { [weak self] in self?.knocking ?? false }
+        updater.isBusy = { [weak self] in self.map { $0.knocking || $0.keeper.isReconnecting } ?? false }
         updater.start()
+        keeper.isBlocked = { [weak self] in self?.knocking ?? false }
+        keeper.onChange = { [weak self] in self?.keeperChanged() }
+        keeper.onReconnect = { [weak self] conn, error in self?.reconnected(conn, error) }
+        keeper.onNetworkChange = { [weak self] in self?.watcher.checkNow() }
+        watcher.onChange = { [weak self] in self?.keeperChanged() }
+        resumeKeeping()
+        reloadWatched()
     }
 
     // MARK: Menu (rebuilt every time it opens, so files added by hand show up too)
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        keptLine = nil
+        connectionItems = []
         let (connections, broken) = ConnectionStore.load()
+        saved = connections
+        watchOthers()
+
+        if let kept = keeper.connection {
+            let status = NSMenuItem(title: "\(kept.name): \(keeperText)", action: nil, keyEquivalent: "")
+            status.isEnabled = false
+            menu.addItem(status)
+            keptLine = status
+            menu.addItem(ClosureMenuItem(kept.vpn.map { "Disconnect \($0)" } ?? "Stop Checking \(kept.name)") { [weak self] in
+                self?.stopKeeping(disconnect: true)
+            })
+            menu.addItem(.separator())
+        }
 
         if connections.isEmpty {
             let empty = NSMenuItem(title: "No connections yet", action: nil, keyEquivalent: "")
@@ -38,9 +65,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for conn in connections {
             let item = ClosureMenuItem(conn.name) { [weak self] in self?.knock(conn) }
             item.toolTip = "Knock on \(conn.host): \(conn.knocks.count) UDP packets"
-            item.isEnabled = !knocking
+                + (conn.vpn.map { ", then connect the VPN \"\($0)\"" } ?? "")
+            item.isEnabled = !knocking && !keeper.isReconnecting
             menu.addItem(item)
+            connectionItems.append((conn, item))
         }
+        markConnected()
         for (url, error) in broken {
             let item = NSMenuItem(title: "⚠︎ \(url.lastPathComponent) - can't read", action: nil, keyEquivalent: "")
             item.toolTip = error
@@ -80,7 +110,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func knock(_ conn: Connection) {
         guard !knocking else { return }
         knocking = true
+        // The same connection again: no checking while it's being connected by hand.
+        let wasKept = keeper.connection != nil && keeper.connection?.fileURL == conn.fileURL
+        if wasKept { stopKeeping(disconnect: false) }
         iconReset?.cancel()
+        iconReset = nil
         setIcon("dot.radiowaves.right")
         statusItem.button?.toolTip = "Knocking on \(conn.name)…"
 
@@ -90,10 +124,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             do { try Knocker.knock(conn) } catch { failure = error }
             let seconds = Date().timeIntervalSince(started)
 
+            if failure == nil, let vpn = conn.vpn {
+                self.connectVPN(vpn, conn, wasKept)
+                return
+            }
             DispatchQueue.main.async { [self] in
                 knocking = false
                 statusItem.button?.toolTip = "PortKnocker"
                 if let failure {
+                    if wasKept { startKeeping(conn) }
                     setIcon("exclamationmark.triangle")
                     resetIcon(after: 6)
                     Toast.show("\(conn.name): knock failed", "See the message for details",
@@ -102,6 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 } else {
                     setIcon("lock.open")
                     resetIcon(after: 4)
+                    startKeeping(conn)
                     let n = conn.knocks.count
                     Toast.show("\(conn.name): knock sent",
                                "\(n) UDP packet\(n == 1 ? "" : "s") to \(conn.host) in "
@@ -112,14 +152,183 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func setIcon(_ symbol: String) {
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "PortKnocker")
-        image?.isTemplate = true
-        statusItem.button?.image = image
+    /// After a knock (in the background): waits, connects the VPN and reports the result.
+    private func connectVPN(_ vpn: String, _ conn: Connection, _ wasKept: Bool) {
+        DispatchQueue.main.async { [self] in
+            statusItem.button?.toolTip = "Connecting to \(vpn)…"
+            Toast.show("\(conn.name): knock sent", "Connecting to \(vpn)…", near: statusItem.button)
+        }
+        Thread.sleep(forTimeInterval: Double(conn.vpnDelayMs) / 1000)
+        let result = Result { try VPN.connect(vpn) }
+        DispatchQueue.main.async { [self] in
+            knocking = false
+            statusItem.button?.toolTip = "PortKnocker"
+            switch result {
+            case .success(let new):
+                startKeeping(conn)
+                setIcon("lock.open")
+                resetIcon(after: 4)
+                Toast.show("\(conn.name): VPN connected", new ? vpn : "\(vpn) was connected already", near: statusItem.button)
+            case .failure(let error):
+                if wasKept { startKeeping(conn) }
+                setIcon("exclamationmark.triangle")
+                resetIcon(after: 6)
+                Toast.show("\(conn.name): VPN not connected", "The knock was sent. See the message for details",
+                           success: false, near: statusItem.button)
+                showAlert("The knock was sent, but the VPN didn't connect", error.localizedDescription)
+            }
+        }
+    }
+
+    // MARK: Keeping the connection alive
+
+    private static let keptKey = "keptConnection"
+
+    /// After a successful knock. A connection without "ping every" leaves the kept one alone.
+    private func startKeeping(_ conn: Connection) {
+        guard conn.pingEvery != nil, conn.checkHost != nil else { return }
+        reconnectReported = false
+        keeper.start(conn)
+        UserDefaults.standard.set(conn.fileURL?.lastPathComponent, forKey: Self.keptKey)
+    }
+
+    private func stopKeeping(disconnect: Bool) {
+        let vpn = keeper.connection?.vpn
+        keeper.stop()
+        UserDefaults.standard.removeObject(forKey: Self.keptKey)
+        if disconnect, let vpn { DispatchQueue.global(qos: .userInitiated).async { VPN.disconnect(vpn) } }
+    }
+
+    /// PortKnocker was restarted (e.g. updated) while a VPN it keeps is still connected: go on.
+    private func resumeKeeping() {
+        guard let file = UserDefaults.standard.string(forKey: Self.keptKey) else { return }
+        let conn = ConnectionStore.load().connections.first { $0.fileURL?.lastPathComponent == file }
+        if let conn, let vpn = conn.vpn, VPN.isConnected(vpn) {
+            startKeeping(conn)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.keptKey)
+        }
+    }
+
+    private var keeperText: String {
+        let host = keeper.connection?.checkHost ?? ""
+        switch keeper.state {
+        case .checking: return "checking \(host)…"
+        case .alive: return keeper.isDirect ? "\(host) answers without the VPN" : "connected, \(host) answers"
+        case .failing(let since): return "no answer for \(Int(Date().timeIntervalSince(since))) s"
+        case .reconnecting: return "reconnecting…"
+        case .waitingForNetwork: return "waiting for the network"
+        case .neverAnswered: return "⚠︎ \(host) doesn't answer - check \"Host to check\""
+        }
+    }
+
+    private func isKept(_ conn: Connection) -> Bool {
+        keeper.connection != nil && conn.fileURL?.lastPathComponent == keeper.connection?.fileURL?.lastPathComponent
+    }
+
+    private func reloadWatched() {
+        saved = ConnectionStore.load().connections
+        watchOthers()
+    }
+
+    /// The kept connection is checked by the keeper, the others by the watcher.
+    private func watchOthers() { watcher.watch(saved.filter { !isKept($0) }) }
+
+    /// The host to check answers: through the VPN, or without it when the connection allows that.
+    private func reach(_ conn: Connection) -> Reach {
+        guard isKept(conn) else { return watcher.reach(conn) }
+        guard conn.vpn != nil, keeper.state == .alive else { return .no }
+        return keeper.isDirect ? .direct : .vpn
+    }
+
+    private func keeperChanged() {
+        watchOthers()
+        if !knocking && iconReset == nil { showRestingIcon() }
+        // The menu may be open right now.
+        if let kept = keeper.connection { keptLine?.title = "\(kept.name): \(keeperText)" }
+        markConnected()
+    }
+
+    /// Connections that work are green in the menu.
+    private func markConnected() {
+        for (conn, item) in connectionItems {
+            let reach = self.reach(conn)
+            guard reach != .no else { item.attributedTitle = nil; continue }
+            let title = NSMutableAttributedString(string: conn.name, attributes: [
+                .foregroundColor: NSColor.systemGreen,
+                .font: NSFontManager.shared.convert(.menuFont(ofSize: 0), toHaveTrait: .boldFontMask),
+            ])
+            if reach == .direct {
+                title.append(NSAttributedString(string: "  works without the VPN", attributes: [
+                    .foregroundColor: NSColor.secondaryLabelColor, .font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize),
+                ]))
+            }
+            item.attributedTitle = title
+        }
+    }
+
+    /// Shown once per outage: when a reconnect fails, and when the connection is back.
+    private func reconnected(_ conn: Connection, _ error: Error?) {
+        if let error {
+            if !reconnectReported {
+                Toast.show("\(conn.name): still trying to reconnect", error.localizedDescription,
+                           success: false, near: statusItem.button)
+            }
+            reconnectReported = true
+        } else {
+            reconnectReported = false
+            Toast.show("\(conn.name): connected again", conn.vpn ?? "Knock sent again", near: statusItem.button)
+        }
+    }
+
+    private func showRestingIcon() {
+        guard let kept = keeper.connection else {
+            if let (conn, reach) = watcher.working {
+                setIcon("lock.shield.fill", color: .systemGreen)
+                statusItem.button?.toolTip = "\(conn.name): \(conn.checkHost ?? "") answers"
+                    + (reach == .direct ? " without the VPN" : "")
+            } else {
+                setIcon("lock.shield")
+                statusItem.button?.toolTip = "PortKnocker"
+            }
+            return
+        }
+        switch keeper.state {
+        case .checking, .alive: setIcon("lock.shield.fill", color: reach(kept) != .no ? .systemGreen : nil)
+        case .reconnecting: setIcon("dot.radiowaves.right")
+        case .failing, .waitingForNetwork, .neverAnswered: setIcon("exclamationmark.shield")
+        }
+        statusItem.button?.toolTip = "\(kept.name): \(keeperText)"
+    }
+
+    private func setIcon(_ symbol: String, color: NSColor? = nil) {
+        statusItem.button?.image = Self.icon(symbol, color: color)
+    }
+
+    /// Without a color the menu bar picks black or white by itself (template image).
+    static func icon(_ symbol: String, color: NSColor?) -> NSImage? {
+        guard let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "PortKnocker") else { return nil }
+        guard let color else {
+            image.isTemplate = true
+            return image
+        }
+        let tinted = NSImage(size: image.size, flipped: false) { rect in
+            image.draw(in: rect)
+            color.set()
+            rect.fill(using: .sourceAtop)
+            return true
+        }
+        tinted.isTemplate = false
+        tinted.accessibilityDescription = "PortKnocker - connected"
+        return tinted
     }
 
     private func resetIcon(after seconds: Double) {
-        let work = DispatchWorkItem { [weak self] in self?.setIcon("lock.shield") }
+        iconReset?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.iconReset = nil
+            self?.showRestingIcon()
+        }
         iconReset = work
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
@@ -130,7 +339,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let editor { editor.bringToFront(); return }   // one editor at a time
         let window = EditorWindow(editing: conn, onSave: { [weak self] updated in
             do {
-                try ConnectionStore.save(updated)
+                let url = try ConnectionStore.save(updated)
+                // Edited while it's kept: use the new settings from now on.
+                if let self, let kept = self.keeper.connection, kept.fileURL == updated.fileURL {
+                    var conn = updated
+                    conn.fileURL = url
+                    self.stopKeeping(disconnect: false)
+                    self.startKeeping(conn)
+                }
+                self?.reloadWatched()
             } catch {
                 self?.showAlert("Couldn't save \(updated.name)", error.localizedDescription)
             }
@@ -152,6 +369,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         do {
             try ConnectionStore.delete(conn)
+            if keeper.connection?.fileURL == conn.fileURL { stopKeeping(disconnect: false) }
+            reloadWatched()
         } catch {
             showAlert("Couldn't delete \(conn.name)", error.localizedDescription)
         }

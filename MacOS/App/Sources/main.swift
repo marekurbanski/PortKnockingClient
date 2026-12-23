@@ -2,7 +2,7 @@ import AppKit
 
 // Command line mode (handy for testing and scripts):
 //   PortKnocker --list                 list saved connections
-//   PortKnocker --knock <name|file>    knock and exit
+//   PortKnocker --knock <name|file>    knock (and connect the VPN, if the connection has one) and exit
 let args = CommandLine.arguments
 if args.count >= 2, args[1] == "--list" || args[1] == "--knock" {
     let (connections, broken) = ConnectionStore.load()
@@ -28,6 +28,11 @@ if args.count >= 2, args[1] == "--list" || args[1] == "--knock" {
     do {
         try Knocker.knock(conn) { i, n in print("  \(i)/\(n) sent") }
         print("Knocked on \(conn.name) (\(conn.host)).")
+        if let vpn = conn.vpn {
+            Thread.sleep(forTimeInterval: Double(conn.vpnDelayMs) / 1000)
+            print("Connecting to \(vpn)...")
+            print(try VPN.connect(vpn) ? "VPN connected." : "The VPN was connected already.")
+        }
         exit(0)
     } catch {
         print("Error: \(error.localizedDescription)"); exit(1)

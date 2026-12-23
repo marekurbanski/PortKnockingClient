@@ -73,6 +73,28 @@ secret sequences never end up in git.
 - **Click a connection** to knock. When it's done, a short message under the menu bar tells you how many
   packets went out, and you can connect.
 - **New Connection…**, **Edit**, **Delete** - manage connections without touching files.
+- **Connect a VPN after the knock** (optional) - in the connection's window pick one of the VPNs already set up
+  in System Settings > VPN in *Then connect VPN*. After the knock PortKnocker waits (1 second by default)
+  and connects it, then tells you whether it worked. The server, user name and passwords stay in macOS;
+  PortKnocker only starts the VPN. Disconnect it as usual, in macOS.
+- **Keep it connected** (optional) - enter a *Host to check*: an address that answers pings only when you're
+  connected, e.g. the router's address inside the VPN. Then turn on:
+  - *Keep connected: ping every … seconds* - regular traffic, so an idle VPN isn't dropped;
+  - *Reconnect when there is no answer for … seconds* - disconnects the dead VPN, knocks again and connects
+    the VPN again. It also works when you move to another Wi-Fi or internet provider, where the router
+    doesn't know your new IP address yet;
+  - *Mark as working when the ping works without the VPN* - for networks where you don't need the VPN, e.g. in
+    the office. PortKnocker checks such a connection all the time, also before you click it, and shows it in
+    green with *works without the VPN*. It never knocks or connects by itself because of this option. Use it
+    only with an address that is unique to that network: in another network a different device may have the
+    same address, e.g. 192.168.1.1.
+
+  While the VPN works and the host answers, the connection in the menu and the menu bar icon are **green**.
+
+  This applies to the last such connection you clicked. The menu shows its state and has **Disconnect** -
+  use it to end the connection: a VPN disconnected in macOS settings would be connected again. When the router
+  doesn't answer, the pauses between tries grow up to 5 minutes. A host that has never answered doesn't break a
+  working VPN; the menu tells you to check the address. The log is `~/Library/Logs/PortKnocker.log`.
 - **Open Connections Folder** - the `.knock` files, in `MacOS/.config` of this project
   (`build.sh` stores that path in the app; macOS may ask once to allow access to the Documents folder).
 - **Updates** - check for a new version and install it (see [Updates](#updates)).
@@ -88,7 +110,7 @@ It builds the app, signs it with a local certificate (created once), puts it in 
 it. If your router is in the local network, macOS asks once for "Local Network" access - allow it.
 
 You can also knock from the terminal: `/Applications/PortKnocker.app/Contents/MacOS/PortKnocker --knock office`
-(`--list` shows the connections).
+(`--list` shows the connections). It connects the VPN too, if the connection has one.
 
 ## Windows app
 
@@ -188,6 +210,22 @@ delay = 500
 
 `delay` is the pause between packets in milliseconds. Lines starting with `#` are comments. Also accepted:
 `host,port,text` lines (older Bash files) and, in the Windows app, the 1.0 format `host;port;count;delay`.
+
+Optional settings for the VPN and for keeping it connected (macOS app only, the other clients ignore them):
+
+```ini
+vpn             = Office VPN
+vpn_delay       = 1000
+check_host      = 192.168.88.1
+ping_every      = 10
+reconnect_after = 30
+direct_ok       = yes
+```
+
+`vpn` is the name from System Settings > VPN, `vpn_delay` is the pause after the last packet in milliseconds.
+`check_host` is pinged every `ping_every` seconds; after `reconnect_after` seconds without an answer the app
+knocks and connects again. With `direct_ok = yes` an answer without the VPN counts too.
+Version 2.1 and older can't read files with these settings, so update PortKnocker on your other computers first.
 
 **Keep `.knock` and `.rsc` files private** - they contain your secret sequence.
 

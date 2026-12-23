@@ -18,15 +18,36 @@ struct Knock: Equatable {
 ///     41234,K
 ///     52011,n
 ///
+/// Optional: `vpn = <name>` connects that VPN from System Settings after the knock, `vpn_delay` ms later
+/// (default 1000). `check_host = <IP>` with `ping_every = <seconds>` pings that host to keep the connection
+/// alive, and `reconnect_after = <seconds>` knocks and connects again when it stops answering.
+/// `direct_ok = yes`: an answer without the VPN is fine too (e.g. in the office).
+/// Only the macOS app uses these settings; the other clients accept them.
+///
 /// The older Bash format `host,port,text` (one packet per line) is accepted as well.
 struct Connection {
     var name: String
     var host: String
     var delayMs: Int = 500
+    var vpn: String?            // nil = only knock
+    var vpnDelayMs: Int = Connection.defaultVPNDelayMs
+    var checkHost: String?      // answers pings when the connection works, e.g. the router's LAN address
+    var pingEvery: Int?         // seconds, nil = don't ping
+    var reconnectAfter: Int?    // seconds without an answer, nil = don't reconnect
+    var directOK = false        // works also when the host answers without the VPN
     var knocks: [Knock] = []
     var fileURL: URL?
 
     static let fileExtension = "knock"
+    static let defaultVPNDelayMs = 1000
+    static let pingEveryRange = 1...3600
+    static let reconnectAfterRange = 5...3600
+
+    /// Host name or IP address: it goes to `ping`, so no spaces and no leading "-".
+    static func isValidHost(_ host: String) -> Bool {
+        !host.isEmpty && host.count <= 253 && !host.hasPrefix("-")
+            && host.unicodeScalars.allSatisfy { CharacterSet.alphanumerics.contains($0) || ".-:_%".unicodeScalars.contains($0) }
+    }
 
     // MARK: Parsing
 
@@ -54,6 +75,25 @@ struct Connection {
                         throw ParseError(line: lineNo, message: "delay must be 0-60000 (milliseconds)")
                     }
                     conn.delayMs = ms
+                case "vpn": conn.vpn = value.isEmpty ? nil : value
+                case "vpn_delay":
+                    guard let ms = Int(value), (0...60_000).contains(ms) else {
+                        throw ParseError(line: lineNo, message: "vpn_delay must be 0-60000 (milliseconds)")
+                    }
+                    conn.vpnDelayMs = ms
+                case "check_host":
+                    guard value.isEmpty || isValidHost(value) else {
+                        throw ParseError(line: lineNo, message: "'\(value)' is not an IP address or host name")
+                    }
+                    conn.checkHost = value.isEmpty ? nil : value
+                case "direct_ok":
+                    switch value.lowercased() {
+                    case "yes", "true", "1": conn.directOK = true
+                    case "no", "false", "0": conn.directOK = false
+                    default: throw ParseError(line: lineNo, message: "direct_ok must be yes or no")
+                    }
+                case "ping_every": conn.pingEvery = try seconds(value, pingEveryRange, key, lineNo)
+                case "reconnect_after": conn.reconnectAfter = try seconds(value, reconnectAfterRange, key, lineNo)
                 default:
                     throw ParseError(line: lineNo, message: "unknown setting '\(key)'")
                 }
@@ -87,6 +127,13 @@ struct Connection {
         return conn
     }
 
+    private static func seconds(_ s: String, _ range: ClosedRange<Int>, _ key: String, _ line: Int) throws -> Int {
+        guard let n = Int(s), range.contains(n) else {
+            throw ParseError(line: line, message: "\(key) must be \(range.lowerBound)-\(range.upperBound) (seconds)")
+        }
+        return n
+    }
+
     private static func port(_ s: String, _ line: Int) throws -> UInt16 {
         guard let p = UInt16(s.trimmingCharacters(in: .whitespaces)), p > 0 else {
             throw ParseError(line: line, message: "'\(s)' is not a port number (1-65535)")
@@ -104,13 +151,29 @@ struct Connection {
         }.joined(separator: "\n")
     }
 
+    private var vpnText: String {
+        guard let vpn else { return "" }
+        return "# VPN from System Settings, connected vpn_delay ms after the knock\nvpn   = \(vpn)\nvpn_delay = \(vpnDelayMs)\n"
+    }
+
+    private var checkText: String {
+        guard let checkHost else { return "" }
+        var lines = ["# Keeping the connection alive (seconds)", "check_host = \(checkHost)"]
+        if let pingEvery {
+            lines.append("ping_every = \(pingEvery)")
+            if let reconnectAfter { lines.append("reconnect_after = \(reconnectAfter)") }
+            if directOK { lines.append("direct_ok = yes") }
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
     var fileText: String {
         """
         # PortKnocker connection
         name  = \(name)
         host  = \(host)
         delay = \(delayMs)
-        # port,text - one UDP packet per line, sent in this order
+        \(vpnText)\(checkText)# port,text - one UDP packet per line, sent in this order
         \(sequenceText)
 
         """
