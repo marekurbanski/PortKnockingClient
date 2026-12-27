@@ -12,7 +12,7 @@ ports for **your IP address only**, for a limited time. For everyone else the po
 <p align="center">
   <img src="screenshots/main_menu.png" width="320" alt="PortKnocker menu (macOS)">
   &nbsp;
-  <img src="screenshots/settings.png" width="430" alt="PortKnocker connection window (macOS)">
+  <img src="screenshots/settings.png" width="400" alt="PortKnocker connection window (macOS)">
 </p>
 
 ## Why it's so effective
@@ -108,7 +108,30 @@ the router's address inside the VPN. Then turn on:
   connects the VPN again. This is what you need when you move to another Wi-Fi or internet provider: the router
   doesn't know your new IP address yet, so the VPN alone couldn't come back.
 
-**3. Know when you don't need the VPN.** In some networks, e.g. in the office, you reach the same host directly. With
+**3. Choose what goes through the VPN.** This lets you use several VPNs at the same time:
+
+- *Send all traffic through this VPN* - everything, also the internet. Only one connected VPN can have it.
+- *Send only these addresses through this VPN* - the rest goes as usual. One entry per line:
+
+  | Format | Example |
+  |---|---|
+  | One address | `10.20.0.5` |
+  | A network | `192.168.88.0/24` |
+  | From - to | `10.30.0.10-10.30.0.40` |
+
+- Both off - PortKnocker leaves the VPN's settings from System Settings alone.
+
+Before it knocks, PortKnocker checks the VPNs that are already connected. If one of them already gets all the traffic,
+or some of the same addresses, it doesn't connect the second one and tells you which addresses overlap and with which
+VPN. All traffic through one VPN and a list for another is fine: the listed addresses go first.
+
+macOS asks for an administrator password the first time you use a connection with new routing, because the routes are
+saved in the VPN's own settings. Later it connects without asking. When you turn both options off, the VPN gets its
+previous settings back the next time you click the connection. Put the *Host to check* on the list too, otherwise the
+ping doesn't go through the VPN. Works with L2TP and Cisco IPSec VPNs (macOS doesn't let other apps change IKEv2
+ones), and with IPv4 addresses.
+
+**4. Know when you don't need the VPN.** In some networks, e.g. in the office, you reach the same host directly. With
 *Mark as working when the ping works without the VPN* PortKnocker checks such a connection all the time, also before
 you click it, and shows it in green with *works without the VPN*. This option never knocks or connects by itself. Use
 it only with an address that is unique to that network: in another network a different device may have the same
@@ -122,7 +145,7 @@ address, e.g. 192.168.1.1.
 | Radio waves | Knocking or reconnecting |
 | Open padlock | The knock was sent (for a few seconds) |
 | **Green shield** | The host answers: the VPN works, or you don't need it here |
-| **Yellow shield** | Several connections have *Mark as working…*, but only some of them answer. Point at the icon to see which |
+| **Yellow shield** | Only some of your connections work (the ones you clicked and the ones with *Mark as working…*). Point at the icon to see which |
 | Shield with an exclamation mark | No answer, or there is no network |
 | Blinking red | A new version of PortKnocker is waiting (see [Updates](#updates)) |
 
@@ -130,9 +153,12 @@ The working connection is green in the menu too.
 
 **Good to know:**
 
-- PortKnocker looks after the last connection with *Keep connected* that you clicked. The top of the menu shows its state.
-- To end the connection, use **Disconnect** in PortKnocker's menu. A VPN disconnected in macOS settings would be
-  connected again.
+- PortKnocker looks after every connection with *Keep connected* that you clicked, each one separately. The top of the
+  menu shows their state. When several stop answering, they are connected again one after another.
+- To end a connection, use **Disconnect** (or **Disconnect All**) in PortKnocker's menu. A VPN disconnected in macOS
+  settings would be connected again.
+- With several VPNs give each one its own list of addresses, with its *Host to check* on it. When the ping would go
+  through another VPN, the menu says so and PortKnocker leaves the connection alone.
 - When the router doesn't answer, the pauses between tries grow up to 5 minutes. Without a network it waits, and
   checks again as soon as the network is back.
 - A single lost ping isn't treated as an outage.
@@ -256,12 +282,16 @@ check_host      = 192.168.88.1
 ping_every      = 10
 reconnect_after = 30
 direct_ok       = yes
+routing         = list
+route           = 192.168.88.0/24
+route           = 10.30.0.10-10.30.0.40
 ```
 
 `vpn` is the name from System Settings > VPN, `vpn_delay` is the pause after the last packet in milliseconds.
 `check_host` is pinged every `ping_every` seconds; after `reconnect_after` seconds without an answer the app
 knocks and connects again. With `direct_ok = yes` an answer without the VPN counts too.
-Version 2.1 and older can't read files with these settings, so update PortKnocker on your other computers first.
+`routing = all` sends all traffic through the VPN, `routing = list` only the addresses from the `route` lines.
+Version 2.1 and older can't read files with these settings (2.4 and older with `routing` or `route`), so update PortKnocker on your other computers first.
 
 **Keep `.knock` and `.rsc` files private** - they contain your secret sequence.
 

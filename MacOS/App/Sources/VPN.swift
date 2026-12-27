@@ -79,6 +79,40 @@ enum VPN {
         return SCNetworkConnectionGetStatus(connection) == .connected
     }
 
+    static func isConnected(_ service: Service) -> Bool {
+        SCNetworkConnectionCreateWithServiceID(nil, service.id as CFString, nil, nil)
+            .map { SCNetworkConnectionGetStatus($0) == .connected } ?? false
+    }
+
+    /// The connected VPN, other than `name`, that packets to this host go through. nil = none, or it isn't known.
+    static func carrying(_ host: String, otherThan name: String) -> String? {
+        var interfaces: [String: String] = [:]
+        for service in list() where isConnected(service) {
+            let state = SCDynamicStoreCopyValue(nil, "State:/Network/Service/\(service.id)/IPv4" as CFString) as? [String: Any]
+            if let interface = state?["InterfaceName"] as? String { interfaces[interface] = service.name }
+        }
+        guard interfaces.values.contains(where: { $0 != name }), let route = interface(to: host),
+              let vpn = interfaces[route], vpn != name else { return nil }
+        return vpn
+    }
+
+    /// The network interface macOS would use for this host, e.g. "en0" or "ppp0".
+    private static func interface(to host: String) -> String? {
+        let p = Process(), pipe = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/sbin/route")
+        p.arguments = ["-n", "get", host.contains(":") ? "-inet6" : "-inet", host]
+        p.standardOutput = pipe
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return nil }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        for line in String(decoding: data, as: UTF8.self).components(separatedBy: "\n") {
+            let parts = line.components(separatedBy: "interface: ")
+            if parts.count == 2 { return parts[1].trimmingCharacters(in: .whitespaces) }
+        }
+        return nil
+    }
+
     /// Disconnects and waits until it is done (up to 8 seconds) - call it off the main thread.
     static func disconnect(_ name: String) {
         guard let connection = try? open(name) else { return }

@@ -102,7 +102,7 @@ knock() {
                 name)  name="$value" ;;
                 host)  host="$value" ;;
                 delay) delay="$value" ;;
-                vpn|vpn_delay|check_host|ping_every|reconnect_after|direct_ok) ;;   # used by the macOS app only
+                vpn|vpn_delay|check_host|ping_every|reconnect_after|direct_ok|routing|route) ;;   # used by the macOS app only
                 *) echo "Error: unknown setting '$key' in $file" >&2; exit 1 ;;
             esac
         else

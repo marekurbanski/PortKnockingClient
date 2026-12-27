@@ -26,6 +26,7 @@ if args.count >= 2, args[1] == "--list" || args[1] == "--knock" {
     }
     guard let conn else { print("No connection named '\(target)'."); exit(1) }
     do {
+        try Routing.prepare(conn, ask: true)
         try Knocker.knock(conn) { i, n in print("  \(i)/\(n) sent") }
         print("Knocked on \(conn.name) (\(conn.host)).")
         if let vpn = conn.vpn {

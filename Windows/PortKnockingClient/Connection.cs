@@ -26,7 +26,7 @@ namespace PortKnockingClient
     ///   41234,K
     ///   52011,n
     ///
-    /// The settings in MacSettings (VPN after the knock, keeping the connection alive) are used only by the
+    /// The settings in MacSettings (VPN after the knock, its routing, keeping the connection alive) are used only by the
     /// macOS app. They are kept as they are, so editing the file on Windows doesn't lose them.
     ///
     /// Also accepted: "host,port,text" lines (Bash client) and the 1.0 format
@@ -39,7 +39,8 @@ namespace PortKnockingClient
         public string Name = "";
         public string Host = "";
         public int DelayMs = 500;
-        static readonly string[] MacSettings = { "vpn", "vpn_delay", "check_host", "ping_every", "reconnect_after", "direct_ok" };
+        static readonly string[] MacSettings = { "vpn", "vpn_delay", "check_host", "ping_every", "reconnect_after", "direct_ok",
+                                                "routing", "route" };
         public List<string> MacLines = new List<string>();      // "key = value"
         public List<Knock> Knocks = new List<Knock>();
         public string FilePath;

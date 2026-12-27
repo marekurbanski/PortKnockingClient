@@ -1,8 +1,8 @@
 import Foundation
-import Network
 
-/// Keeps the last connection you started alive: pings its "host to check" and, when the host stops
-/// answering (VPN dropped, other Wi-Fi or internet provider), knocks again and connects the VPN again.
+/// Keeps one connection alive: pings its "host to check" and, when the host stops answering (VPN dropped,
+/// other Wi-Fi or internet provider), knocks again and connects the VPN again. Keepers has one of these for
+/// every connection you started.
 ///
 /// Used on the main thread only; pings, knocks and VPN calls run in the background.
 final class Keeper {
@@ -13,13 +13,18 @@ final class Keeper {
         case reconnecting
         case waitingForNetwork
         case neverAnswered              // probably a wrong address: a working VPN isn't touched
+        case elsewhere(vpn: String)     // the host's address goes through another VPN, so this one can't be checked
+        case conflict(vpn: String)      // a VPN connected in the meantime uses the same addresses
     }
 
     /// What it does in the outside world (replaced in tests).
     struct Actions {
         var ping: (String) -> Bool = Keeper.ping
-        var vpnConnected: (String) -> Bool = VPN.isConnected
+        var vpnConnected: (String) -> Bool = { VPN.isConnected($0) }
+        /// The other VPN that packets to this host go through, nil = none.
+        var otherVPN: (_ host: String, _ vpn: String) -> String? = { VPN.carrying($0, otherThan: $1) }
         var disconnectVPN: (String) -> Void = VPN.disconnect
+        var prepare: (Connection) throws -> Void = { try Routing.prepare($0, ask: false) }
         var knock: (Connection) throws -> Void = { try Knocker.knock($0) }
         var connectVPN: (String) throws -> Void = { try VPN.connect($0) }
     }
@@ -32,81 +37,61 @@ final class Keeper {
         func stop() { lock.lock(); stopped = true; lock.unlock() }
     }
 
-    private(set) var connection: Connection?
+    let connection: Connection
     private(set) var state = State.checking { didSet { if state != oldValue { onChange?() } } }
     /// True when the host answers, but not through the VPN (only with `directOK`).
     private(set) var isDirect = false { didSet { if isDirect != oldValue { onChange?() } } }
     var onChange: (() -> Void)?
-    /// Another Wi-Fi, cable or router; called also when nothing is kept.
-    var onNetworkChange: (() -> Void)?
     /// After every try to reconnect: nil = it worked.
     var onReconnect: ((Connection, Error?) -> Void)?
-    /// True while the user knocks on something by hand: no reconnecting at the same time.
+    /// True while something else is being connected: no reconnecting at the same time.
     var isBlocked: () -> Bool = { false }
-    var isReconnecting: Bool { connection != nil && state == .reconnecting }
 
     private let actions: Actions
     private let minimumPause: TimeInterval      // between two tries to reconnect
-    private var token = Token()
+    private let queue: DispatchQueue            // for knocking and connecting
+    private let token = Token()
     private var next: DispatchWorkItem?
     private var working = false
     private var everAnswered = false
     private var failingSince: Date?
     private var attempts = 0
+    private var beforeReconnect = State.checking
     private var nextAttempt = Date.distantPast
-    private var online = true
-    private var link = ""
+    private var online: Bool
     private var activity: NSObjectProtocol?
-    private let network = NWPathMonitor(prohibitedInterfaceTypes: [.other, .loopback])     // without VPNs
     private static let retryPing: TimeInterval = 5
     private static let firstAnswer: TimeInterval = 15       // routes and DNS need a moment after connecting
+    private static let conflictPause: TimeInterval = 30     // nothing is sent then, so no need to wait longer
 
-    init(actions: Actions = Actions(), minimumPause: TimeInterval = 10) {
+    init(_ conn: Connection, actions: Actions, minimumPause: TimeInterval, queue: DispatchQueue, online: Bool) {
+        connection = conn
         self.actions = actions
         self.minimumPause = minimumPause
-        network.pathUpdateHandler = { [weak self] path in 
-            // macOS also reports changes that don't matter here, so compare what does.
-            let link = "\(path.status) \(path.availableInterfaces.map(\.name)) \(path.gateways)"
-            self?.networkChanged(path.status == .satisfied, link)
-        }
-        network.start(queue: .main)
+        self.queue = queue
+        self.online = online
     }
 
     // MARK: Start and stop
 
-    /// Starts watching this connection instead of the previous one. Without "ping every" it only stops.
-    func start(_ conn: Connection) {
-        stop()
-        guard let every = conn.pingEvery, conn.checkHost != nil else { return }
-        connection = conn
-        everAnswered = false
-        isDirect = false
-        failingSince = nil
-        attempts = 0
-        nextAttempt = .distantPast
-        state = .checking
+    func start() {
+        let every = connection.pingEvery ?? 10
         // Without this macOS slows down timers of an app that has no windows (App Nap). The Mac can still sleep.
         activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
                                                          reason: "Keeping a connection alive")
-        Log.write("\(conn.name): checking every \(every) s"
-                  + (conn.reconnectAfter.map { ", reconnecting after \($0) s without an answer" } ?? ""))
-        onChange?()
+        Log.write("\(connection.name): checking every \(every) s"
+                  + (connection.reconnectAfter.map { ", reconnecting after \($0) s without an answer" } ?? ""))
         schedule(min(TimeInterval(every), 2))
     }
 
-    /// Stops watching. The VPN isn't disconnected.
+    /// For good. The VPN isn't disconnected.
     func stop() {
-        guard let conn = connection else { return }
-        Log.write("\(conn.name): checking stopped")
+        Log.write("\(connection.name): checking stopped")
         token.stop()
-        token = Token()
         next?.cancel()
         next = nil
-        working = false
-        connection = nil
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
         activity = nil
-        onChange?()
     }
 
     private func schedule(_ seconds: TimeInterval) {
@@ -117,12 +102,9 @@ final class Keeper {
     }
 
     /// Wi-Fi, cable or router changed: check now instead of waiting for the next ping.
-    private func networkChanged(_ online: Bool, _ link: String) {
+    func networkChanged(online: Bool, changed: Bool) {
         self.online = online
-        guard link != self.link else { return }
-        self.link = link
-        onNetworkChange?()
-        guard let connection else { return }
+        guard changed else { return }
         Log.write("\(connection.name): network changed" + (online ? "" : " - offline"))
         attempts = 0
         nextAttempt = min(nextAttempt, Date().addingTimeInterval(minimumPause))
@@ -132,29 +114,39 @@ final class Keeper {
     // MARK: Checking
 
     private func check() {
-        guard let conn = connection, let host = conn.checkHost, !working else { return }
+        guard !working, !token.isStopped, let host = connection.checkHost else { return }
         working = true
-        let token = self.token, actions = self.actions
+        let conn = connection, token = self.token, actions = self.actions
         DispatchQueue.global(qos: .utility).async { [weak self] in
             // Without the VPN another device could answer on the same local address, so that counts
             // only when the connection allows it.
             let vpnUp = conn.vpn.map(actions.vpnConnected) ?? true
+            // An answer, or no answer, that came through another VPN says nothing about this one.
+            let other = vpnUp ? conn.vpn.flatMap { actions.otherVPN(host, $0) } : nil
             // Two tries: a single lost packet isn't an outage.
-            let alive = (vpnUp || conn.directOK) && (actions.ping(host) || actions.ping(host))
+            let alive = other == nil && (vpnUp || conn.directOK) && (actions.ping(host) || actions.ping(host))
             DispatchQueue.main.async {
                 guard let self, !token.isStopped else { return }
                 self.working = false
-                self.checked(conn, alive: alive, vpnUp: vpnUp)
+                self.checked(conn, alive: alive, vpnUp: vpnUp, other: other)
             }
         }
     }
 
-    private func checked(_ conn: Connection, alive: Bool, vpnUp: Bool) {
+    private func checked(_ conn: Connection, alive: Bool, vpnUp: Bool, other: String?) {
         let every = TimeInterval(conn.pingEvery ?? 10)
         let now = Date()
         isDirect = alive && !vpnUp
+        if let other {
+            if state != .elsewhere(vpn: other) {
+                Log.write("\(conn.name): \(conn.checkHost ?? "") goes through the VPN \(other), so it can't be checked")
+            }
+            failingSince = nil
+            state = .elsewhere(vpn: other)
+            return schedule(every)
+        }
         if alive {
-            if failingSince != nil || !everAnswered { Log.write("\(conn.name): \(conn.checkHost ?? "") answers") }
+            if failingSince != nil || state != .alive { Log.write("\(conn.name): \(conn.checkHost ?? "") answers") }
             everAnswered = true
             failingSince = nil
             attempts = 0
@@ -176,6 +168,8 @@ final class Keeper {
             state = .waitingForNetwork
         } else if let limit = conn.reconnectAfter, now.timeIntervalSince(since) >= TimeInterval(limit), now >= nextAttempt, !isBlocked() {
             return reconnect(conn)
+        } else if case .conflict = state {
+            // Until the next try: keep telling why it isn't connected.
         } else {
             state = .failing(since: since)
         }
@@ -186,15 +180,18 @@ final class Keeper {
 
     private func reconnect(_ conn: Connection) {
         working = true
+        if case .conflict = state {} else { Log.write("\(conn.name): reconnecting") }
+        beforeReconnect = state
         state = .reconnecting
-        Log.write("\(conn.name): reconnecting")
         let token = self.token, actions = self.actions
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        queue.async { [weak self] in
             let result = Result<Void, Error> {
                 // The old VPN goes first: its packets from the new address, sent before the knock, could
                 // get that address blocked by the router. It would also carry the knock itself.
+                if token.isStopped { return }
                 if let vpn = conn.vpn { actions.disconnectVPN(vpn) }
                 if token.isStopped { return }
+                try actions.prepare(conn)       // another VPN may use the same addresses by now
                 try actions.knock(conn)
                 guard let vpn = conn.vpn else { return }
                 Thread.sleep(forTimeInterval: Double(conn.vpnDelayMs) / 1000)
@@ -211,6 +208,16 @@ final class Keeper {
     }
 
     private func reconnected(_ conn: Connection, _ result: Result<Void, Error>) {
+        if case .failure(let error as Routing.Conflict) = result {
+            nextAttempt = Date().addingTimeInterval(Self.conflictPause)
+            let known = beforeReconnect == .conflict(vpn: error.vpn)
+            state = .conflict(vpn: error.vpn)
+            if !known {
+                Log.write("\(conn.name): not reconnected, the VPN \(error.vpn) uses the same addresses")
+                onReconnect?(conn, error)
+            }
+            return schedule(Self.retryPing)
+        }
         // Every try without an answer from the host doubles the pause, up to 5 minutes.
         let pause = min(300, max(minimumPause, TimeInterval(conn.reconnectAfter ?? 0)) * pow(2, Double(min(attempts, 6))))
         attempts += 1

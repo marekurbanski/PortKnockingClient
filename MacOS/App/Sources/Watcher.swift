@@ -8,8 +8,8 @@ enum Reach: Equatable {
 }
 
 /// Connections with "mark as working without the VPN" that nobody clicked: pings their hosts and tells
-/// which ones answer. Only looks - never knocks and never connects a VPN. (The connection you clicked is
-/// looked after by Keeper.) Main thread only; pings run in the background.
+/// which ones answer. Only looks - never knocks and never connects a VPN. (The connections you clicked are
+/// looked after by Keepers.) Main thread only; pings run in the background.
 final class Watcher {
     private final class Entry {
         let conn: Connection
@@ -29,7 +29,7 @@ final class Watcher {
     private let vpnConnected: (String) -> Bool
     private let idlePause: TimeInterval             // between pings of a host that doesn't answer
 
-    init(ping: @escaping (String) -> Bool = Keeper.ping, vpnConnected: @escaping (String) -> Bool = VPN.isConnected,
+    init(ping: @escaping (String) -> Bool = Keeper.ping, vpnConnected: @escaping (String) -> Bool = { VPN.isConnected($0) },
          idlePause: TimeInterval = 30) {
         self.ping = ping
         self.vpnConnected = vpnConnected

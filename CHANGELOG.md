@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.5 - 2026-12-27
+
+### Added
+- **macOS app: choose what goes through each VPN**, so several VPNs can be used at the same time:
+  - *Send all traffic through this VPN* - only one connected VPN can have it;
+  - *Send only these addresses through this VPN* - a list, one per line: `a.b.c.d`, `a.b.c.d/e` or `a.b.c.d-e.f.g.h`.
+- **Conflicts are found before connecting.** When a connected VPN already gets all the traffic, or some of the same
+  addresses, PortKnocker doesn't knock or connect, and tells you which addresses overlap and with which VPN.
+- With both options off the VPN keeps its settings from System Settings, as before.
+- **macOS app: looks after several connections at once.** Every connection with *Keep connected* that you click is pinged
+  and connected again on its own; before, it was only the last one. The menu shows the state of each, with its own
+  *Disconnect*, and *Disconnect All*. The icon is green when all of them work and yellow when only some do.
+- When the ping to the *Host to check* would go through another VPN, the menu tells you, and the VPN isn't
+  disconnected because of it.
+
+The routes are saved in the VPN's own settings in macOS, so macOS asks for an administrator password when they change
+(not every time you connect). Works with L2TP and Cisco IPSec VPNs.
+
+Connection files with these settings can't be read by version 2.4 and older. The Windows and Bash clients accept them
+and leave them unchanged.
+
 ## 2.4 - 2026-12-23
 
 ### Added

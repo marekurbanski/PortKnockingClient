@@ -8,6 +8,10 @@ final class EditorWindow: NSObject, NSWindowDelegate {
     private let delayField = NSTextField()
     private let vpnPopup = NSPopUpButton()
     private let vpnDelayField = NSTextField()
+    private let allTrafficBox = NSButton(checkboxWithTitle: "Send all traffic through this VPN", target: nil, action: nil)
+    private let routesBox = NSButton(checkboxWithTitle: "Send only these addresses through this VPN:", target: nil, action: nil)
+    private let routesView = NSTextView()
+    private let routesHelp = NSTextField(labelWithString: "One per line:  a.b.c.d   a.b.c.d/e   a.b.c.d-e.f.g.h")
     private let checkHostField = NSTextField()
     private let pingBox = NSButton(checkboxWithTitle: "Keep connected: ping every", target: nil, action: nil)
     private let pingField = NSTextField()
@@ -39,6 +43,10 @@ final class EditorWindow: NSObject, NSWindowDelegate {
             window.title = "New Connection"
         }
         fillVPN(conn)
+        allTrafficBox.state = conn?.routing == .all ? .on : .off
+        routesBox.state = conn?.routing == .list ? .on : .off
+        routesView.string = conn?.routes.joined(separator: "\n") ?? ""
+        routingChanged(nil)
         checkHostField.stringValue = conn?.checkHost ?? ""
         pingBox.state = conn?.pingEvery != nil ? .on : .off
         pingField.stringValue = String(conn?.pingEvery ?? 10)
@@ -91,7 +99,24 @@ final class EditorWindow: NSObject, NSWindowDelegate {
         let on = vpnPopup.selectedItem?.representedObject != nil
         vpnDelayField.isEnabled = on
         vpnDelayLabel.textColor = on ? .labelColor : .disabledControlTextColor
+        routingChanged(nil)
         checkChanged()
+    }
+
+    /// All traffic or only the listed addresses: turning one on turns the other off. With both off the VPN keeps
+    /// its settings from System Settings.
+    @objc private func routingChanged(_ sender: NSButton?) {
+        if sender === allTrafficBox, allTrafficBox.state == .on { routesBox.state = .off }
+        if sender === routesBox, routesBox.state == .on { allTrafficBox.state = .off }
+        let on = vpnPopup.selectedItem?.representedObject != nil
+        allTrafficBox.isEnabled = on
+        routesBox.isEnabled = on
+        let list = on && routesBox.state == .on
+        routesView.isEditable = list
+        routesView.textColor = list ? .labelColor : .disabledControlTextColor
+        routesView.backgroundColor = list ? .textBackgroundColor : .controlBackgroundColor
+        routesHelp.textColor = list ? .secondaryLabelColor : .disabledControlTextColor
+        if sender === routesBox && list { window.makeFirstResponder(routesView) }
     }
 
     func show() {
@@ -109,31 +134,28 @@ final class EditorWindow: NSObject, NSWindowDelegate {
     }
 
     private func build() {
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 510, height: 640),
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 740),
                           styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.minSize = NSSize(width: 500, height: 600)
+        window.minSize = NSSize(width: 540, height: 700)
 
         nameField.placeholderString = "e.g. Office router"
         hostField.placeholderString = "router's public IP or host name"
         delayField.placeholderString = "500"
 
-        let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
-        scroll.borderType = .bezelBorder
-        scroll.translatesAutoresizingMaskIntoConstraints = false
-        sequenceView.isRichText = false
-        sequenceView.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
-        sequenceView.isAutomaticQuoteSubstitutionEnabled = false
-        sequenceView.isAutomaticDashSubstitutionEnabled = false
-        sequenceView.isAutomaticTextReplacementEnabled = false
-        sequenceView.isAutomaticSpellingCorrectionEnabled = false
-        sequenceView.autoresizingMask = [.width]
-        sequenceView.isVerticallyResizable = true
-        sequenceView.textContainer?.widthTracksTextView = true
-        scroll.documentView = sequenceView
-        scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 140).isActive = true
+        let scroll = scrollView(sequenceView)
+        scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 110).isActive = true
+        let routes = scrollView(routesView)
+        routes.heightAnchor.constraint(equalToConstant: 76).isActive = true
+        for box in [allTrafficBox, routesBox] {
+            box.target = self
+            box.action = #selector(routingChanged(_:))
+        }
+        allTrafficBox.toolTip = "Only one connected VPN can get all the traffic."
+        routesBox.toolTip = "Everything else goes as usual, so several VPNs can be connected at the same time. "
+            + "PortKnocker doesn't connect a VPN whose addresses overlap with a connected one."
+        routesHelp.font = .systemFont(ofSize: 11)
 
         vpnPopup.target = self
         vpnPopup.action = #selector(vpnChanged)
@@ -168,6 +190,10 @@ final class EditorWindow: NSObject, NSWindowDelegate {
             [label("Delay (ms):"), delayField],
             [label("Then connect VPN:"), vpnPopup],
             [NSGridCell.emptyContentView, vpnDelay],
+            [NSGridCell.emptyContentView, allTrafficBox],
+            [NSGridCell.emptyContentView, routesBox],
+            [NSGridCell.emptyContentView, routes],
+            [NSGridCell.emptyContentView, routesHelp],
             [label("Host to check:"), checkHostField],
             [NSGridCell.emptyContentView, ping],
             [NSGridCell.emptyContentView, reconnect],
@@ -209,6 +235,25 @@ final class EditorWindow: NSObject, NSWindowDelegate {
         window.contentView = stack
     }
 
+    /// A plain text box with a scroll bar.
+    private func scrollView(_ view: NSTextView) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .bezelBorder
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        view.isRichText = false
+        view.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+        view.isAutomaticQuoteSubstitutionEnabled = false
+        view.isAutomaticDashSubstitutionEnabled = false
+        view.isAutomaticTextReplacementEnabled = false
+        view.isAutomaticSpellingCorrectionEnabled = false
+        view.autoresizingMask = [.width]
+        view.isVerticallyResizable = true
+        view.textContainer?.widthTracksTextView = true
+        scroll.documentView = view
+        return scroll
+    }
+
     private func label(_ s: String) -> NSTextField {
         let l = NSTextField(labelWithString: s)
         l.font = .systemFont(ofSize: 13)
@@ -231,6 +276,26 @@ final class EditorWindow: NSObject, NSWindowDelegate {
             guard let vpnDelay, (0...60).contains(vpnDelay) else {
                 return complain("The VPN delay must be 0-60 seconds, e.g. 1 or 0.5.")
             }
+        }
+
+        let routing: Routing.Mode? = vpn == nil ? nil : allTrafficBox.state == .on ? .all : routesBox.state == .on ? .list : nil
+        var routes: [String] = []
+        for (index, raw) in routesView.string.components(separatedBy: .newlines).enumerated() {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty { continue }
+            do {
+                _ = try AddressRange(line)
+                routes.append(line)
+            } catch where routing == .list {
+                return complain("Address line \(index + 1): \(error.localizedDescription)")
+            } catch {}      // not used now, so a line that can't be read is dropped
+        }
+        if routing == .list && routes.isEmpty {
+            return complain("Enter the addresses to send through this VPN, one per line, for example 192.168.88.0/24.")
+        }
+        if routing != nil, let service = VPN.list().first(where: { $0.name == vpn }), Routing.read(service.id) == nil {
+            return complain("macOS doesn't let other apps change the routing of this VPN (\(service.type)). "
+                            + "It works with L2TP and Cisco IPSec VPNs.")
         }
 
         let checkHost = checkHostField.stringValue.trimmingCharacters(in: .whitespaces)
@@ -260,6 +325,8 @@ final class EditorWindow: NSObject, NSWindowDelegate {
             var conn = try Connection.parse(text, defaultName: name)
             conn.fileURL = original?.fileURL
             conn.vpn = vpn
+            conn.routing = routing
+            conn.routes = vpn == nil ? [] : routes
             conn.checkHost = checkHost.isEmpty ? nil : checkHost
             conn.pingEvery = pingEvery
             conn.reconnectAfter = reconnectAfter

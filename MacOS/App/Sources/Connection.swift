@@ -22,6 +22,8 @@ struct Knock: Equatable {
 /// (default 1000). `check_host = <IP>` with `ping_every = <seconds>` pings that host to keep the connection
 /// alive, and `reconnect_after = <seconds>` knocks and connects again when it stops answering.
 /// `direct_ok = yes`: an answer without the VPN is fine too (e.g. in the office).
+/// `routing = all` sends all traffic through the VPN, `routing = list` only the addresses from the `route` lines
+/// (one per line: a.b.c.d, a.b.c.d/e or a.b.c.d-e.f.g.h).
 /// Only the macOS app uses these settings; the other clients accept them.
 ///
 /// The older Bash format `host,port,text` (one packet per line) is accepted as well.
@@ -31,6 +33,8 @@ struct Connection {
     var delayMs: Int = 500
     var vpn: String?            // nil = only knock
     var vpnDelayMs: Int = Connection.defaultVPNDelayMs
+    var routing: Routing.Mode?  // nil = as set in System Settings
+    var routes: [String] = []   // as typed; kept also when `routing` isn't .list
     var checkHost: String?      // answers pings when the connection works, e.g. the router's LAN address
     var pingEvery: Int?         // seconds, nil = don't ping
     var reconnectAfter: Int?    // seconds without an answer, nil = don't reconnect
@@ -81,6 +85,16 @@ struct Connection {
                         throw ParseError(line: lineNo, message: "vpn_delay must be 0-60000 (milliseconds)")
                     }
                     conn.vpnDelayMs = ms
+                case "routing":
+                    guard value.isEmpty || Routing.Mode(rawValue: value.lowercased()) != nil else {
+                        throw ParseError(line: lineNo, message: "routing must be all or list")
+                    }
+                    conn.routing = Routing.Mode(rawValue: value.lowercased())
+                case "route":
+                    do { _ = try AddressRange(value) } catch {
+                        throw ParseError(line: lineNo, message: error.localizedDescription)
+                    }
+                    conn.routes.append(value)
                 case "check_host":
                     guard value.isEmpty || isValidHost(value) else {
                         throw ParseError(line: lineNo, message: "'\(value)' is not an IP address or host name")
@@ -120,6 +134,9 @@ struct Connection {
         if conn.knocks.isEmpty {
             throw ParseError(line: 0, message: "no knocks - add at least one 'port,text' line")
         }
+        if conn.routing == .list, conn.routes.isEmpty {
+            throw ParseError(line: 0, message: "routing = list needs at least one 'route = <address>' line")
+        }
         if conn.host.isEmpty, conn.knocks.contains(where: { $0.host == nil }) {
             throw ParseError(line: 0, message: "no host - add 'host = <router address>'")
         }
@@ -154,6 +171,13 @@ struct Connection {
     private var vpnText: String {
         guard let vpn else { return "" }
         return "# VPN from System Settings, connected vpn_delay ms after the knock\nvpn   = \(vpn)\nvpn_delay = \(vpnDelayMs)\n"
+            + routingText
+    }
+
+    private var routingText: String {
+        if routing == nil && routes.isEmpty { return "" }
+        return "# Traffic through the VPN: all, or list = only the route lines\n"
+            + (routing.map { "routing = \($0.rawValue)\n" } ?? "") + routes.map { "route = \($0)\n" }.joined()
     }
 
     private var checkText: String {
