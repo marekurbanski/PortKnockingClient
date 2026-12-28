@@ -97,8 +97,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         })
 
         menu.addItem(.separator())
-        menu.addItem(ClosureMenuItem("Launch at Login", checked: SMAppService.mainApp.status == .enabled) {
-            [weak self] in self?.toggleLaunchAtLogin()
+        menu.addItem(StickyMenuItem("Launch at Login", isOn: { SMAppService.mainApp.status == .enabled }) { [weak self] in
+            self?.toggleLaunchAtLogin()
         })
         updater.addMenuItems(to: menu)
         menu.addItem(ClosureMenuItem("About PortKnocker") { [weak self] in self?.about.show() })
@@ -454,14 +454,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             } else {
                 try service.register()
                 if service.status == .requiresApproval {
-                    showAlert("Approve PortKnocker",
-                              "Turn on PortKnocker in System Settings > General > Login Items.")
-                    SMAppService.openSystemSettingsLoginItems()
+                    StickyMenu.whenClosed { [self] in
+                        showAlert("Approve PortKnocker",
+                                  "Turn on PortKnocker in System Settings > General > Login Items.")
+                        SMAppService.openSystemSettingsLoginItems()
+                    }
                 }
             }
         } catch {
-            showAlert("Couldn't change Launch at Login",
-                      error.localizedDescription + "\n\nMake sure the app is in /Applications.")
+            StickyMenu.whenClosed { [self] in
+                showAlert("Couldn't change Launch at Login",
+                          error.localizedDescription + "\n\nMake sure the app is in /Applications.")
+            }
         }
     }
 

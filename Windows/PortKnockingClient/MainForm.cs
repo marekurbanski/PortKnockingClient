@@ -217,6 +217,7 @@ namespace PortKnockingClient
             tray.Visible = true;
             tray.DoubleClick += (s, e) => ShowWindow();
             trayMenu.Opening += (s, e) => RebuildTrayMenu();
+            StickyMenu.Attach(trayMenu);
             RebuildTrayMenu();
         }
 
@@ -236,8 +237,7 @@ namespace PortKnockingClient
             trayMenu.Items.Add(new ToolStripSeparator());
             trayMenu.Items.Add("Open PortKnocker", null, (s, e) => ShowWindow()).Font = new Font(trayMenu.Font, FontStyle.Bold);
             trayMenu.Items.Add("New Connection...", null, (s, e) => { ShowWindow(); NewConnection(); });
-            var autostart = new ToolStripMenuItem("Start with Windows", null, (s, e) => ToggleAutostart()) { Checked = AutostartEnabled };
-            trayMenu.Items.Add(autostart);
+            trayMenu.Items.Add(StickyMenu.NewOption("Start with Windows", () => AutostartEnabled, ToggleAutostart));
             updater.AddMenuItems(trayMenu.Items);
             trayMenu.Items.Add("About PortKnocker", null, (s, e) => new AboutForm().ShowDialog());
             trayMenu.Items.Add("Exit", null, (s, e) => ExitApp());

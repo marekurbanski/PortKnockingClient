@@ -219,7 +219,8 @@ namespace PortKnockingClient
                 sub.DropDownItems.Add(new ToolStripSeparator());
             }
             sub.DropDownItems.Add("Check Now", null, (s, e) => CheckNow());
-            sub.DropDownItems.Add(new ToolStripMenuItem("Check Automatically", null, (s, e) => AutoCheck = !AutoCheck) { Checked = AutoCheck });
+            sub.DropDownItems.Add(StickyMenu.NewOption("Check Automatically", () => AutoCheck, () => AutoCheck = !AutoCheck));
+            StickyMenu.Attach(sub.DropDown);
             sub.DropDownItems.Add(new ToolStripSeparator());
             sub.DropDownItems.Add(new ToolStripMenuItem("Version " + UpdateSource.Show(UpdateSource.Current)) { Enabled = false });
             var skipped = UpdateSource.ParseTag(Skipped);

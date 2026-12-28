@@ -80,6 +80,8 @@ secret sequences never end up in git.
 - **Updates** - check for a new version and install it (see [Updates](#updates)).
 - **Launch at Login**, **About**, **Quit**.
 
+The menu stays open when you change an option in it, and closes by itself after 10 seconds without the mouse or keyboard.
+
 Install (needs the Xcode Command Line Tools: `xcode-select --install`):
 
 ```bash
@@ -174,7 +176,8 @@ built into Windows 10 and 11).
 - **Tray icon** next to the clock: right-click it and pick a connection to knock. A notification confirms
   that the knock was sent.
 - Closing the window keeps PortKnocker in the tray; **Exit** is in the tray menu.
-- **Start with Windows** and **Updates** (see [Updates](#updates)) in the tray menu.
+- **Start with Windows** and **Updates** (see [Updates](#updates)) in the tray menu, which stays open when you change an
+  option.
 - Connections are saved in `Windows\.config` (run from `Windows\Compiled`) or in `.config` next to
   `PortKnocker.exe` when you copy it elsewhere; if that folder is read-only (e.g. Program Files), in
   `%APPDATA%\PortKnocker`. **File > Import** reads `.knock` files and files from version 1.0.

@@ -26,7 +26,7 @@ cd PortKnockingClient
   -win32icon:PortKnocker.ico -win32manifest:Properties/app.manifest \
   -resource:PortKnocker.ico,PortKnocker.ico \
   -out:../Compiled/PortKnocker.exe \
-  AboutForm.cs Connection.cs Knocker.cs MainForm.cs Program.cs Updater.cs Properties/AssemblyInfo.cs
+  AboutForm.cs Connection.cs Knocker.cs MainForm.cs Program.cs StickyMenu.cs Updater.cs Properties/AssemblyInfo.cs
 cp app.config ../Compiled/PortKnocker.exe.config
 cd ..
 echo "Built Compiled/PortKnocker.exe (version $VERSION)"

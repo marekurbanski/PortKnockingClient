@@ -114,7 +114,7 @@ final class Updater: NSObject {
             sub.addItem(.separator())
         }
         sub.addItem(ClosureMenuItem("Check Now") { [weak self] in self?.checkNow() })
-        sub.addItem(ClosureMenuItem("Check Automatically", checked: autoCheck) { [weak self] in
+        sub.addItem(StickyMenuItem("Check Automatically", isOn: { [weak self] in self?.autoCheck ?? false }) { [weak self] in
             guard let self else { return }
             self.autoCheck.toggle()
             self.updateBlinking()

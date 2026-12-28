@@ -50,6 +50,7 @@
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Program.cs" />
+    <Compile Include="StickyMenu.cs" />
     <Compile Include="Updater.cs">
       <SubType>Form</SubType>
     </Compile>

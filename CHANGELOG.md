@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.6 - 2026-12-29
+
+### Changed
+- **The menu stays open when you change an option**, so you can change several one after another without clicking the
+  menu bar icon every time. The check marks change at once. This applies to *Launch at Login* and
+  *Updates ▸ Check Automatically*.
+- After a change the menu closes by itself when you don't use the mouse or the keyboard for 10 seconds. A click outside
+  the menu or Esc closes it right away, as before. Commands and windows close the menu as before.
+- **Windows:** the same in the tray menu, for *Start with Windows* and *Updates ▸ Check Automatically*.
+
 ## 2.5 - 2026-12-27
 
 ### Added
