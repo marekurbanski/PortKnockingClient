@@ -123,11 +123,22 @@ the router's address inside the VPN. Then turn on:
 
 - Both off - PortKnocker leaves the VPN's settings from System Settings alone.
 
+With an L2TP VPN, macOS by itself also sends the whole "class" of the VPN's own address through it: when the VPN gives
+you a 10.x.x.x address, that is all of `10.0.0.0/8`, so other 10.x networks (at home, or in another VPN) stop working.
+To send really only the listed addresses, PortKnocker adds `netmask 255.255.255.255` to `/etc/ppp/options`, the first
+time you use a list; macOS asks for an administrator password for that. Two things to know:
+
+- the setting is for all L2TP VPNs of the Mac: a VPN with neither option reaches only the VPN server's own address,
+  so give it a list too, or *Send all traffic*;
+- it stays when you turn the list off. To undo it, delete that line (or the file, if it has nothing else):
+  `sudo nano /etc/ppp/options`. It takes effect the next time the VPN connects.
+
 Before it knocks, PortKnocker checks the VPNs that are already connected. If one of them already gets all the traffic,
 or some of the same addresses, it doesn't connect the second one and tells you which addresses overlap and with which
 VPN. All traffic through one VPN and a list for another is fine: the listed addresses go first.
 
-macOS asks for an administrator password the first time you use a connection with new routing, because the routes are
+macOS asks for an administrator password the first time you use a connection with new routing (the very first list on
+an L2TP VPN shows the window twice: for the routes and for the file above), because the routes are
 saved in the VPN's own settings. Later it connects without asking. When you turn both options off, the VPN gets its
 previous settings back the next time you click the connection. Put the *Host to check* on the list too, otherwise the
 ping doesn't go through the VPN. Works with L2TP and Cisco IPSec VPNs (macOS doesn't let other apps change IKEv2

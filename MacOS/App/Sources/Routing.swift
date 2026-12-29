@@ -175,11 +175,15 @@ enum Routing {
         var read: (_ id: String) -> [String: Any]? = Routing.read
         var write: (_ service: VPN.Service, _ ipv4: [String: Any], _ ask: Bool) throws -> Void = Routing.write
         var defaults = UserDefaults.standard
+        /// /etc/ppp/options: "" = no such file, nil = it can't be read.
+        var pppOptions: () -> String? = { PPPOptions.read() }
+        var addHostNetmask: (_ vpn: String) throws -> Void = PPPOptions.addHostNetmask
     }
     static var system = System()
 
     /// Before the knock: checks that no connected VPN uses the same addresses, then gives the VPN the routing
-    /// this connection wants. With `ask` macOS may show its password window. Blocking - call it off the main thread.
+    /// this connection wants (and, for a list on L2TP, turns off the route macOS adds by itself - see PPPOptions).
+    /// With `ask` macOS may show its password window. Blocking - call it off the main thread.
     static func prepare(_ conn: Connection, ask: Bool) throws {
         guard let name = conn.vpn else { return }
         let services = system.services()
@@ -205,6 +209,7 @@ enum Routing {
             }
         }
 
+        var changed = false
         if wanted != now, let ipv4 {
             if !ask {
                 throw Failure("The routing of the VPN \"\(name)\" isn't set up yet. Click \"\(conn.name)\" in the menu.")
@@ -215,9 +220,25 @@ enum Routing {
             }
             Log.write("\(conn.name): routing of the VPN changed")
             if original == nil { originals[service.id] = ipv4.filter { $0.key == Key.all || $0.key == Key.routes } }
-            // A connected VPN would go on with the old settings.
-            if system.isConnected(service) { system.disconnect(name) }
+            changed = true
         }
+        // "Only these addresses": without this macOS also sends e.g. all of 10.x.x.x through an L2TP VPN.
+        if conn.routing == .list && service.type == "L2TP",
+           let options = system.pppOptions(), !PPPOptions.hasHostNetmask(options) {
+            if ask {
+                try system.addHostNetmask(name)
+                guard PPPOptions.hasHostNetmask(system.pppOptions() ?? "") else {
+                    throw Failure("macOS didn't save the setting in \(PPPOptions.path).")
+                }
+                Log.write("\(conn.name): added \"netmask \(PPPOptions.mask)\" to \(PPPOptions.path)")
+                changed = true
+            } else {
+                // Reconnecting goes on: a wider route is better than no connection.
+                Log.write("\(conn.name): \(PPPOptions.path) misses the netmask; click the connection in the menu to add it")
+            }
+        }
+        // A connected VPN would go on with the old settings.
+        if changed && system.isConnected(service) { system.disconnect(name) }
         if conn.routing == nil && original != nil { originals[service.id] = nil }
     }
 

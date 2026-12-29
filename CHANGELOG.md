@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.7 - 2026-12-29
+
+### Fixed
+- **macOS app: *Send only these addresses through this VPN* now sends only them.** With an L2TP VPN that gives out
+  10.x.x.x addresses, macOS by itself also sent all of `10.0.0.0/8` through it, so for example a 10.x network reached
+  through your normal router stopped working. PortKnocker now adds `netmask 255.255.255.255` to `/etc/ppp/options`,
+  which turns that extra route off. macOS asks for an administrator password once, when you next click a connection
+  with a list; a connected VPN is connected again.
+
+The setting is for all L2TP VPNs of the Mac and stays until you delete the line. A VPN with no list and without *Send all
+traffic* then reaches only the VPN server's own address. More in the README.
+
 ## 2.6 - 2026-12-29
 
 ### Changed
